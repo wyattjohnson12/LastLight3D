@@ -11,7 +11,7 @@ python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2
 )
 echo Last Light needs Python 3.10 or newer, and this computer doesn't have it yet.
 echo Opening the Python download page. Install it - TICK "Add python.exe to PATH" - then
-echo double-click Play Last Light (Windows) again.
+echo double-click PLAY LAST LIGHT (Windows) again.
 start "" "https://www.python.org/downloads/windows/"
 pause
 exit /b

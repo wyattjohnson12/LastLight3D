@@ -1,5 +1,5 @@
 """
-play.py - the one thing to start Last Light with. The "Play Last Light" files just run this.
+play.py - the one thing to start Last Light with. The "▶ PLAY LAST LIGHT" files just run this.
 
 Every time it:
   1. checks your Python is new enough (and tells you where to get a new one if not),
@@ -213,9 +213,25 @@ def ensure_packages():
 
 
 # ----------------------------------------------------------------- 4. play
+OLD_LAUNCHERS = {"Play Last Light (Mac).command": "\u25b6 PLAY LAST LIGHT (Mac).command",
+                 "Play Last Light (Windows).bat": "\u25b6 PLAY LAST LIGHT (Windows).bat"}
+
+
+def tidy_launchers():
+    """Versions before 2.1 had 'Play Last Light (...)' launchers; an update brings the new '▶ PLAY LAST LIGHT'
+    ones (first in the folder). Remove the old ones once the new ones are there, so there's only one to click."""
+    for old, new in OLD_LAUNCHERS.items():
+        if os.path.exists(os.path.join(HERE, old)) and os.path.exists(os.path.join(HERE, new)):
+            try:
+                os.remove(os.path.join(HERE, old))
+            except OSError:
+                pass
+
+
 def main():
     args = sys.argv[1:]
     check_python()
+    tidy_launchers()
     if "--no-update" not in args:
         if check_updates(force="--update" in args) and "--update" not in args:
             # the new files are in place: start again with the new play.py (it may do more)

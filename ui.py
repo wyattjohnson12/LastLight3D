@@ -1415,7 +1415,7 @@ class UI:
         if self._upd.latest:
             v = self._upd.latest["version"]
             arcade.draw_lrbt_rectangle_filled(W / 2 - 330, W / 2 + 330, H - 262, H - 222, (120, 70, 20, 200))
-            self.txt("upd1", f"NEW VERSION {v} IS OUT!  Close the game and open \"Play Last Light\" to update.",
+            self.txt("upd1", f"NEW VERSION {v} IS OUT!  Close the game and open \"PLAY LAST LIGHT\" to update.",
                      W / 2, H - 248, (255, 230, 170), 13, anchor_x="center", bold=True)
         if self.menu == "join":
             self.txt("jt", "JOIN A GAME", W / 2, 420, (255, 230, 170), 18, anchor_x="center", bold=True)

@@ -8,6 +8,6 @@ for py in python3 /usr/local/bin/python3 /opt/homebrew/bin/python3 /Library/Fram
   fi
 done
 echo "Last Light needs Python 3.10 or newer, and this Mac doesn't have it yet."
-echo "Opening the Python download page: install it, then double-click Play Last Light (Mac) again."
+echo "Opening the Python download page: install it, then double-click ▶ PLAY LAST LIGHT (Mac) again."
 open "https://www.python.org/downloads/macos/"
 read -p "Press ENTER to close this window."

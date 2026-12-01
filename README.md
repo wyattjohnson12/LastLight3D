@@ -13,7 +13,8 @@ Wi-Fi, or split-screen on one computer. Keyboard + mouse or an Xbox controller.
 1. Install **Python 3.10 or newer** from <https://www.python.org/downloads/>
    (Windows: tick **"Add python.exe to PATH"** in the installer).
 2. Download the game: <https://github.com/wyattjohnson12/LastLight3D/archive/refs/heads/main.zip> and unzip it.
-3. Double-click **Play Last Light (Windows)** or **Play Last Light (Mac)** (Mac, first time: right-click -> Open).
+3. Open the folder and double-click **▶ PLAY LAST LIGHT (Windows)** or **▶ PLAY LAST LIGHT (Mac)** - it's the first file
+   in the folder. (Mac, first time: System Settings -> Privacy & Security -> Open Anyway.)
 
 The Play file installs what the game needs the first time, and **checks for a new version every time** - say
 yes and it updates itself (your saves, settings and achievements are kept). The title screen shows your
@@ -39,7 +40,7 @@ Bump `"version"` in `version.json` (e.g. 2.0.0 -> 2.1.0), write what's new in `"
 
 - **Online co-op (same Wi-Fi):** one person picks **Host co-op game**, everyone else picks
   **Join co-op game** - the host's game shows up in the list. Click **Allow** if your computer
-  asks about network connections. Everyone should update first (open **Play Last Light**, or `git pull`)
+  asks about network connections. Everyone should update first (open **▶ PLAY LAST LIGHT**, or `git pull`)
   so you're all on the same version - it's in the corner of the title screen.
 - **Local co-op (one screen):** pick **Local co-op**. Press **A** on a controller or **ENTER**
   on the keyboard to join, then **START** / **ENTER** to begin.
