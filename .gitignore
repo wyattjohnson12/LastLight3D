@@ -9,3 +9,6 @@ art_export/
 saves/
 # achievements and all-time stats (made by the game)
 achievements.json
+# itch.io builds (tools/build_itch.py)
+build/
+dist/

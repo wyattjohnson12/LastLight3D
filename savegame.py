@@ -19,6 +19,8 @@ the "first player" survivor, whatever their name is.
 import datetime
 import json
 import os
+
+import paths  # where saves / settings live (next to the game, or the user folder in itch builds)
 import time
 
 import arcade
@@ -32,7 +34,7 @@ import swamp
 from world import LAYERS, Animal, Boss, Zombie
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SAVE_DIR = os.path.join(HERE, "saves")
+SAVE_DIR = os.path.join(paths.DATA_DIR, "saves")     # paths.py: next to the game, or your user folder
 SAVE_VERSION = 1
 FIRST = "#first"            # record key for the host / player 1
 NODE_CODE = {"full": "f", "stump": "s", "empty": "e", "gone": "g"}

@@ -16,6 +16,8 @@ import getpass
 import json
 import math
 import os
+
+import paths  # where saves / settings live (next to the game, or the user folder in itch builds)
 import random
 import sys
 
@@ -64,7 +66,7 @@ from world import LAYERS, Animal, Boss, Hazard, Node, Shot, Structure, Zombie, b
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG = os.path.join(HERE, "lastlight_config.json")
+CONFIG = os.path.join(paths.DATA_DIR, "lastlight_config.json")     # paths.py
 NODE_CODE = {"full": "f", "stump": "s", "empty": "e", "gone": "g"}
 CODE_NODE = {v: k for k, v in NODE_CODE.items()}
 PLAYER_COLORS = [(110, 200, 210), (240, 120, 110), (160, 220, 110), (250, 210, 100)]
@@ -3645,6 +3647,19 @@ def main():
         print("Saved every texture to the art_export/ folder.")
         return
     game = LastLight()
+    smoke = os.environ.get("LASTLIGHT_SMOKE")     # build check (tools/build_itch.py): start a world, save a PNG, quit
+    if smoke:
+        def _smoke_start(_dt):
+            game.net = None
+            game.start()
+            game.state, game.intro = "playing", None
+
+        def _smoke_shot(_dt):
+            arcade.get_image(0, 0, *game.get_size()).save(smoke)
+            print("smoke test: saved", smoke, flush=True)
+            arcade.exit()
+        arcade.schedule_once(_smoke_start, 2.0)
+        arcade.schedule_once(_smoke_shot, 9.0)
     if game.cfg.get("fullscreen"):
         game.set_fullscreen(True)
     if "--name" in args and args.index("--name") + 1 < len(args):

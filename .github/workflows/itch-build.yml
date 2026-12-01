@@ -1,0 +1,26 @@
+# Builds the itch.io versions of Last Light (no Python needed to play).
+# Run it from GitHub: Actions tab -> "itch build" -> Run workflow. Download the zips under "Artifacts".
+# (GitHub's machines have no graphics card, so the smoke test - starting the game - is skipped here.)
+name: itch build
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build
+        env:
+          ITCH_OUT: ${{ github.workspace }}/itch-out
+        run: python tools/build_itch.py --no-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: last-light-${{ runner.os }}
+          path: itch-out/${{ runner.os == 'Windows' && 'windows' || 'mac' }}

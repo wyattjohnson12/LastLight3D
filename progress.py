@@ -15,6 +15,8 @@ when you leave a game to the title screen (there's no game over - the night just
 """
 import json
 import os
+
+import paths  # where saves / settings live (next to the game, or the user folder in itch builds)
 import time
 
 import arcade
@@ -23,7 +25,7 @@ import explore
 import ui
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ACH_FILE = os.path.join(HERE, "achievements.json")
+ACH_FILE = os.path.join(paths.DATA_DIR, "achievements.json")
 TOAST_T = 4.5
 
 # (key, column title) - what the stats panel and the run summary show
