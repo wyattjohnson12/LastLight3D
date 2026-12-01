@@ -1,22 +1,39 @@
 {
-  "version": "2.0.0",
-  "date": "2026-11-27",
-  "name": "Lairs & Lost Places",
+  "version": "2.1.0",
+  "date": "2026-12-01",
+  "name": "Build & Survive",
   "notes": [
-    "Bosses now sleep in lairs out in the world - wake them at the altar when YOU are ready",
-    "About 30 places to discover: camps, ruins, huts, graves, shrines, sunken boats... with loot",
-    "Some recipes (iron gear, bow, turret...) are learned by finding them in those places",
-    "Die and your backpack stays where you fell - get it back before it's gone",
-    "Hunger and thirst last longer; walking is free, SHIFT to sprint",
-    "New 3D look: fire light on walls, sun shadows, glow, fog, moving water",
-    "Screen & graphics menu: smooth edges, glow effects, sun shadows"
+    "Turn walls and bridges with R and join them into any shape; bridges now go over ponds too",
+    "Tools, weapons, armor and clothes wear out - repair them at the Anvil, or scrap them for materials",
+    "Hotbars: several hotbars to switch between, plus quick eat/drink",
+    "Survivor Journal: what you found and learned at each place, shared in co-op",
+    "Random map option when starting a new game",
+    "Better building: see why a spot is blocked, and buildings rise up when placed",
+    "Works on the newest Python (3.14 and up), clearer install steps",
+    "Now on itch.io too: no Python needed"
   ],
   "history": [
+    {
+      "version": "2.0.0",
+      "date": "2026-11-27",
+      "name": "Lairs & Lost Places",
+      "notes": [
+        "Bosses now sleep in lairs out in the world - wake them at the altar when YOU are ready",
+        "About 30 places to discover: camps, ruins, huts, graves, shrines, sunken boats... with loot",
+        "Some recipes (iron gear, bow, turret...) are learned by finding them in those places",
+        "Die and your backpack stays where you fell - get it back before it's gone",
+        "Hunger and thirst last longer; walking is free, SHIFT to sprint",
+        "New 3D look: fire light on walls, sun shadows, glow, fog, moving water",
+        "Screen & graphics menu: smooth edges, glow effects, sun shadows"
+      ]
+    },
     {
       "version": "1.0.0",
       "date": "2026-11-27",
       "name": "Riverlands",
-      "notes": ["Rivers, bridges, cliffs, roads, fishing, farming, real hills and the Stone Highlands"]
+      "notes": [
+        "Rivers, bridges, cliffs, roads, fishing, farming, real hills and the Stone Highlands"
+      ]
     }
   ]
 }
