@@ -755,6 +755,7 @@ def box_prop(height=1.0, top=None, sides_col=(110, 110, 110), foot=(1.3, 1.3), e
 
 # =========================================================================== the table
 Q = math.pi / 4          # turns 4 sides into a box lined up with the sprite
+GATE_H = 3.0             # a gate's height in R: the same as a built wall (60 px on a 40 px block)
 BOX = 1.3                # 4-sided footprint scale so the box corners reach the picture's corners
 BOXPIC = 0.74            # ...and the picture radius that keeps them inside it
 
@@ -796,6 +797,11 @@ SHAPES = {
         Part(tube(0.22, 0.2, 0.75, z0=1.3, caps=True), at=(-0.35, 0.35, 0), color=(96, 92, 88), sides=6),
         Part(disc(0.3), at=(0.72, 0.0, 0.5), size=(1.0, 1.4, 1.0), tilt=math.pi / 2, color=(255, 150, 50),
              sides=6, glow=0.9)]),
+    "anvil": Shape([Part([(0.62, 0.0, 0, 0.6), (0.62, 0.42, 0, 0.75)], color=(110, 74, 42), sides=4),     # block
+                    Part([(0.3, 0.42, 0, 0.6), (0.3, 0.66, 0, 0.7)], color=(70, 72, 80), sides=4),       # waist
+                    Part([(1.0, 0.66, BOXPIC, 0.7), (1.0, 0.92, BOXPIC, 0.9), (0.0, 0.92, 0.0, 1.0)],     # face
+                         size=(1.0, 0.6, 1.0), color=(100, 104, 114), sides=4)],
+                   foot=(BOX * 0.9, BOX * 0.7), turn=Q, cut=0.1),
     "lantern": Shape([Part(tube(0.32, 0.28, 0.22, caps=True), color=(128, 126, 120), sides=7),
                       Part(tube(0.07, 0.07, 2.2), color=(120, 82, 46), sides=5),
                       Part(tube(0.05, 0.05, 0.5), at=(0, 0, 2.15), tilt=math.pi / 2, color=(62, 58, 56), sides=3),
@@ -803,10 +809,12 @@ SHAPES = {
                            glow=1.0),
                       Part(cone(0.27, 0.18, z0=2.0), at=(0.45, 0, 0), color=(70, 70, 76), sides=6)],
                      foot=(1.0, 1.0)),
-    "gate": Shape([Part(tube(0.14, 0.14, 1.6, caps=True), at=(0, 0.85, 0), color=(120, 82, 46), sides=5),
-                   Part(tube(0.14, 0.14, 1.6, caps=True), at=(0, -0.85, 0), color=(120, 82, 46), sides=5),
-                   Part([(1.0, 0.1, 0, 0.75), (1.0, 1.35, 0, 1.0), (0.0, 1.35, 0, 1.0)], size=(0.16, 0.95, 1.0),
-                        color=(152, 106, 62), sides=4)],
+    # wall height (BUILD_WALL_HEIGHT = 3 R) with square posts on its two ends, so it meets the wall blocks
+    # beside it with no gap; defenses.orient_gates turns it to run along those walls
+    "gate": Shape([Part(tube(0.3, 0.3, GATE_H, caps=True), at=(0, 0.78, 0), color=(120, 82, 46), sides=4),
+                   Part(tube(0.3, 0.3, GATE_H, caps=True), at=(0, -0.78, 0), color=(120, 82, 46), sides=4),
+                   Part([(1.0, 0.1, 0, 0.75), (1.0, GATE_H - 0.35, 0, 1.0), (0.0, GATE_H - 0.35, 0, 1.0)],
+                        size=(0.16, 0.72, 1.0), color=(152, 106, 62), sides=4)],
                   foot=(1.0, 1.0), turn=Q, cut=0.1),
     "arrow_turret": Shape([_solid([(0.78, 0.0, 0, 0.7), (0.72, 0.62, 0, 0.95), (0.84, 0.62, 0, 0.85),
                                    (0.84, 0.8, 0, 1.05), (0.0, 0.8, 0, 1.1)], (132, 130, 128))],
@@ -825,6 +833,7 @@ SHAPES = {
                            (0.42, 2.64, 0.24, 1.08), (0.0, 2.72, 0.0, 1.1)], sides=5)], foot=(0.55, 0.55), cut=0.15),
 }
 SHAPES["iron"] = SHAPES["coal"] = SHAPES["rock"]
+SHAPES["gatling_turret"] = SHAPES["arrow_turret"]     # same stone footing; its painted card sits on top
 
 SWAMP_TREE = 10          # tree variants from here up are swamp trees (10, 11 willows, 12 dead) - see art_swamp.py
 # kinds with more than one look: kind -> function(sprite) -> shape name

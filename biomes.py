@@ -26,9 +26,10 @@ from settings import *
 
 # =========================================================================== world-gen versions
 LEGACY = 1                   # the original map: 3200 x 3200, forest + Mire (saves without "worldgen")
-CURRENT = 2                  # new worlds: the big six-biome map
+CURRENT = 2                  # new worlds: the big six-biome map ("Classic" on the title screen)
+RANDOM = 3                   # "Random" maps (randmap.py): the same biomes, laid out freshly from the seed
 WORLDGEN = CURRENT           # what a brand new game uses
-WORLD_SIZES = {1: 3200, 2: 5600}
+WORLD_SIZES = {1: 3200, 2: 5600, 3: 5600}
 LEGACY_SIZE = WORLD_SIZES[LEGACY]
 
 # The plug-in modules, imported in THIS order by load_plugins() (main.py calls it right after swamp.py, so
@@ -213,6 +214,7 @@ def load_plugins():
     _loaded = True
     for mod in PLUGINS:
         importlib.import_module(mod)
+    level_pick_harvest()     # settings.py: plug-ins add nodes to some pickaxes only; better picks never do worse
 
 
 def keepout(layout, x, y):
@@ -316,6 +318,9 @@ class LegacyLayout:
 
 def make_layout(seed, version, game=None):
     size = world_size(version)
+    if int(version) == RANDOM:
+        import randmap            # the random layout: the same biomes, placed fresh from the seed
+        return randmap.RandomLayout(seed, size)
     return LegacyLayout(seed, size, game) if int(version) == LEGACY else Layout(seed, size)
 
 
@@ -356,6 +361,7 @@ class Gen:
         self.nodes = game.nodes
         self.rng = random.Random(f"{self.seed}:{module}")
         self.scale = area_scale(self.version)
+        self.clearing_ok = None       # (x, y) -> True: ignore keepout there (randmap.py: a place's own clearing)
 
     def biome_at(self, p):
         return self.layout.biome_at(p[0], p[1])
@@ -388,7 +394,7 @@ class Gen:
         if layer == "over":
             if math.hypot(x - self.layout.centre[0], y - self.layout.centre[1]) < 170 + rad:
                 return False
-            if keepout(self.layout, x, y):
+            if keepout(self.layout, x, y) and not (self.clearing_ok and self.clearing_ok(x, y)):
                 return False
         if self.game.terrain_blocked(x, y, layer) or self.game.terrain_water(x, y, layer):
             return False

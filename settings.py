@@ -7,6 +7,7 @@ CAM_PITCH_DEG = 52         # how steeply the camera looks down (90 = straight do
 CAM_FOV_DEG = 50           # vertical field of view
 CAVE_WALL_HEIGHT = 95      # how tall cave walls are
 BUILD_WALL_HEIGHT = 60     # how tall the walls you build are
+BUILD_REACH = 190          # how far from you a building can go (aiming further pulls the spot back in)
 WORLD_SIZE = 3200          # the LEGACY (worldgen 1) surface size. Each world has its own: game.world_size /
                            # layer.size (biomes.WORLD_SIZES) - don't use WORLD_SIZE in new code
 CAVE_SIZE = 2400           # the underground map
@@ -63,6 +64,18 @@ DIFFICULTIES = [
     ("Nightmare",   60,   150),
 ]
 DEFAULT_DIFFICULTY = "Default"
+# what else each difficulty changes (durability.py). Custom uses Default's row.
+#   wear   how fast weapons, tools, armor and clothes wear out (1 = normal)
+#   enemy  how hard everything that hurts survivors hits (1 = normal)
+#   find   True: mid-tier recipes must be found in abandoned places (explore.py); False: every recipe is
+#          known from the start and those places hold extra loot instead
+DIFFICULTY_EFFECTS = {
+    "Relaxed":   {"wear": 0.5, "enemy": 0.75, "find": False},
+    "Default":   {"wear": 1.0, "enemy": 1.0,  "find": False},
+    "Hard":      {"wear": 1.5, "enemy": 1.25, "find": True},
+    "Nightmare": {"wear": 2.0, "enemy": 1.5,  "find": True},
+}
+RECIPE_HUNT_DIFFICULTIES = {name for name, e in DIFFICULTY_EFFECTS.items() if e["find"]}
 CUSTOM_DAY_LIMITS = (30, 900)      # shortest / longest custom day, in seconds
 CUSTOM_NIGHT_LIMITS = (20, 600)    # shortest / longest custom night
 BOSS_GAP_LIMITS = (2, 30)          # "bosses wake on their own after N nights" setting (default BOSS_WAKE_NIGHTS)
@@ -180,8 +193,16 @@ BEAR_TRAP_HOLD = 3.0          # seconds a Bear Trap holds a zombie
 BEAR_TRAP_BOSS_HOLD = 2.0     # ...or a boss
 BEAR_TRAP_REARM = 4.0         # seconds before it can snap again
 ARROW_SPEED = 900
+# defenses.py: the Gatling Turret (only fires while a survivor mans it) and arrow auto-crafting
+GATLING_FIRE_EVERY = 0.11      # seconds between arrows while the trigger is held (about 9 a second)
+GATLING_DAMAGE = 3             # per arrow (a Hunting Bow arrow does 5, but much slower)
+GATLING_SPREAD = 0.09          # radians of random wobble per arrow
+GATLING_RANGE = 540            # how far its arrows fly
+GATLING_REACH = 70             # how close you must stand to climb on (and how far you sit from its centre)
+AUTO_ARROW_RECIPE = "arrows"   # the recipe auto-crafting uses (one batch at a time, from team storage)
 FIRE_POT_RANGE = 380          # furthest you can throw a fire pot
 FIRE_POT_RADIUS = 95
+FIRE_POT_BOSS_MULT = 0.6      # bosses shrug off some of a fire pot (zombies take the full hit)
 FIRE_POT_FLIGHT = 0.7         # seconds in the air
 
 # ----------------------------------------------------------------- items
@@ -247,11 +268,13 @@ ITEMS = {
                     "slow": 1, "desc": "11 damage, huge reach. Chills enemies so they slow down."},
     "repair_hammer": {"name": "Repair Hammer", "kind": "tool", "damage": 1.5, "reach": 70, "cooldown": 0.5,
                       "repair": 1, "desc": "Hit a damaged building to fix it. Costs part of its recipe - the more "
-                                           "damage, the more it costs."},
+                                           "damage, the more it costs. Use it (right-click / LT) twice "
+                                           "on a building to scrap it."},
     "bow":     {"name": "Hunting Bow", "kind": "weapon", "damage": 5, "reach": 560, "cooldown": 0.65, "ranged": 1,
                 "desc": "Shoots where you aim, 5 damage. Uses Arrows from your backpack. Keep your distance!"},
     "fire_pot": {"name": "Fire Pot", "kind": "throw", "damage": 18,
-                 "desc": "Right-click to throw where you aim: bursts into flame, 18 damage + burning. Won't hurt friends."},
+                 "desc": "Right-click to throw where you aim: bursts into flame, 18 damage + burning "
+                         "(bosses take less). Won't hurt friends."},
     "ember_blade": {"name": "Ember Blade", "kind": "weapon", "damage": 13, "reach": 76, "cooldown": 0.34,
                     "burn": 1, "desc": "13 damage, quick swings, and sets enemies on fire. The best blade there is."},
     # --- armor & clothing (slot: head | body | cloak)
@@ -293,12 +316,18 @@ ITEMS = {
     "workbench":  {"name": "Workbench", "kind": "build", "hp": 80,
                    "desc": "Stand near it for ADVANCED crafting: leather, armor, iron gear."},
     "furnace":    {"name": "Furnace", "kind": "build", "hp": 140, "desc": "Smelts iron ore into ingots."},
+    "anvil":      {"name": "Anvil", "kind": "build", "hp": 200,
+                   "desc": "Stand near it with the backpack open to REPAIR worn weapons, tools, armor and clothes."},
     "storage":    {"name": "Storage Bin", "kind": "build", "hp": 160,
                    "desc": "TEAM storage, shared by everyone. Safe when you die. Craft straight out of it."},
     # --- base defenses (defenses.py)
     "arrow_turret": {"name": "Arrow Turret", "kind": "build", "hp": 150,
                      "desc": "Shoots the nearest zombie or boss in range by itself (4 damage). Each shot uses one "
                              "Arrow from TEAM STORAGE. Zombies attack it - fix it with the Repair Hammer."},
+    "gatling_turret": {"name": "Gatling Turret", "kind": "build", "hp": 220,
+                       "desc": "A crank-fed repeating crossbow. It does nothing on its own: stand next to it and press "
+                               "E / B to man it, aim, hold attack to spray arrows (3 damage each, very fast). Uses "
+                               "Arrows from TEAM STORAGE first, then your own."},
     "gate":       {"name": "Gate", "kind": "build", "hp": 70,
                    "desc": "A wall piece you and your pets walk straight through - zombies can't. Put it in your walls."},
     "lantern":    {"name": "Lantern", "kind": "build", "hp": 40,
@@ -308,7 +337,7 @@ HANDS = {"name": "Fists", "damage": 1, "reach": 50, "cooldown": 0.40}
 ARMOR_SLOTS = ["head", "body", "cloak"]
 LIGHT_SOURCES = ("campfire", "brazier")
 TRAP_KINDS = ("spike_trap", "bear_trap")     # lie flat on the ground, don't block anyone
-STATIONS = {"workbench": "Workbench", "furnace": "Furnace", "campfire": "Campfire"}
+STATIONS = {"workbench": "Workbench", "furnace": "Furnace", "campfire": "Campfire", "anvil": "Anvil"}
 
 # what each resource node gives, its hp and whether it needs a pickaxe
 NODES = {
@@ -320,8 +349,25 @@ NODES = {
     "coal":    {"gives": "coal", "hp": 6, "regrow": 160, "needs": "pickaxe"},
     "crystal": {"gives": "crystal", "hp": 10, "regrow": 260, "needs": "iron_pickaxe"},
 }
+# what one pick of a berry bush gives (fewer berries, more fiber)
+BUSH_BERRIES = 2
+BUSH_FIBER = 4
 # pickaxe strength: a node that "needs" a pickaxe can be mined with that pickaxe or any stronger one
 PICK_TIER = {"pickaxe": 1, "iron_pickaxe": 2}
+# axe order, the same idea: biome plug-ins add their trees (whitewood, charred trees...) to some axes only
+AXE_TIER = {"axe": 1, "iron_axe": 2}
+
+
+def level_pick_harvest():
+    """Plug-ins add their nodes to some pickaxes / axes only (clay to stone + iron, not starstone...), so a
+    better tool could gather less than a worse one. Run once all plug-ins are loaded: each pickaxe (and each
+    axe) gets at least what the one below it gets, and one more on anything it was never told about."""
+    for tier in (PICK_TIER, AXE_TIER):
+        tools = sorted((t for t in tier if t in ITEMS), key=tier.get)
+        for lower, upper in zip(tools, tools[1:]):
+            low, up = ITEMS[lower].setdefault("harvest", {}), ITEMS[upper].setdefault("harvest", {})
+            for node, k in low.items():
+                up[node] = max(up.get(node, 0), k + (0 if node in up else 1))
 
 # crafting: item, cost, station needed (None = anywhere), menu tab, how many you get
 def R(item, cost, at=None, n=1):
@@ -367,16 +413,18 @@ CRAFT_TABS = {
         R("stone_wall", {"stone": 4, "wood": 1}, "workbench"),
         R("hut", {"wood": 20, "stone": 10, "fiber": 6}, "workbench"),
         R("furnace", {"stone": 16, "wood": 4}, "workbench"),
+        R("anvil", {"iron_ingot": 5, "stone": 6, "wood": 2}, "furnace"),
         R("iron_wall", {"iron_ingot": 2, "stone": 2}, "workbench"),
         R("brazier", {"iron_ingot": 2, "coal": 3, "stone": 4}, "workbench"),
         R("gate", {"wood": 5, "fiber": 2}),
         R("lantern", {"wood": 3, "stone": 2, "fiber": 2}),
         R("arrow_turret", {"wood": 8, "stone": 6, "iron_ore": 2}, "workbench"),
+        R("gatling_turret", {"iron_ingot": 6, "wood": 10, "fiber": 6, "coal": 4}, "workbench"),
     ],
     "Supplies": [
         R("bandage", {"fiber": 3}),
         R("arrows", {"wood": 2, "stone": 1, "fiber": 1}, n=6),
-        R("fire_pot", {"stone": 2, "fiber": 2, "wood": 2}, "campfire", n=2),
+        R("fire_pot", {"stone": 2, "fiber": 3, "wood": 2, "coal": 1}, "campfire"),
         R("honey_salve", {"honey": 1, "fiber": 2}),
         R("stew", {"berries": 3, "water": 1}, "campfire"),
         R("cooked_meat", {"meat": 1}, "campfire"),
@@ -388,7 +436,29 @@ CRAFT_TABS = {
 RECIPES = [r for tab in CRAFT_TABS.values() for r in tab]
 
 STARTING_ITEMS = {"berries": 2, "water": 1}
+
+# ----------------------------------------------------------------- durability (durability.py)
+# Weapons and tools lose 1 point per swing that hits something (an enemy, an animal, a tree, a rock...) and
+# per arrow shot; armor and clothes lose 1 point per ARMOR_WEAR_DAMAGE damage their wearer takes. Both are
+# scaled by the difficulty's "wear". At 0 the piece breaks. Gear gets its points from the best material in
+# its recipe (a gear item used in a recipe counts with its own points); DURABILITY overrides that.
+DURABILITY_BASE = 100                       # wood / stone gear
+DURABILITY_BY_MATERIAL = {
+    "leather": 160, "fur": 160,
+    "iron_ingot": 250, "obsidian": 250, "snow_pelt": 250, "wool": 250, "goat_horn": 250, "beetle_shell": 250,
+    "starstone": 450,
+    "titan_core": 600, "chitin": 600, "frost_shard": 600, "ember_heart": 600, "mire_heart": 600,   # boss drops
+}
+DURABILITY = {"repair_hammer": 200}         # per-item overrides
+ARMOR_WEAR_DAMAGE = 5                       # damage taken per point of wear on each worn piece
+REPAIR_COST = 0.5                           # a repair costs this much of the recipe, times the part worn away
 HOTBAR_SLOTS = 8
+HOTBAR_WHEEL_HOLD = 0.35  # hold VIEW / H this long for the hotbar wheel (a tap = next hotbar) - hotbars.py
+HOTBAR_RING_T = 1.2       # seconds the strip at the top shows after you switch hotbars
+CRAFT_MAX = 99              # most crafts one click can make ("Max" in the crafting menu)
+SCRAP_RETURN = 0.75         # scrapping gives back at most this share of each recipe material (scrap.py)
+SCRAP_CONFIRM_T = 4.0       # seconds to press scrap a second time to confirm it
+SCRAP_REACH = 110           # how close you must be to a building to scrap it with the hammer
 
 # ----------------------------------------------------------------- resources in the world
 TREE_COUNT, ROCK_COUNT, BUSH_COUNT, POND_COUNT, IRON_COUNT = 230, 120, 95, 9, 18
@@ -398,3 +468,14 @@ TREE_REGROW, ROCK_REGROW, BERRY_REGROW = 90, 120, 45
 
 # node kinds you can walk over / through (not solid for anyone)
 WALKABLE_NODES = {"rock", "bush", "reeds", "river_reeds", "clay", "glowcap", "tall_grass", "heather"}
+
+# ---------------------------------------------------------------------------- random maps (randmap.py)
+MAP_MODES = ("classic", "random")   # title screen: Classic = the six-biome ring map, Random = a fresh layout
+MAP_SEED_MAX = 999999               # random-map seeds on the title screen are 0..this
+MAP_SEED_TRIES = 40                 # a seed whose layout fails the checks moves on to seed + 1 (at most this often)
+MAP_WORLD_TRIES = 4                 # ...and the same when the finished world fails the walk-everywhere check
+# how far out each region sits: easy near the spawn, hard far out (0 = right outside the forest)
+MAP_TIER = {"meadow": 0, "mire": 1, "highlands": 2, "tundra": 2, "ash": 3}
+MAP_SHARE = (0.07, 0.34)            # each outer region must cover between these shares of the map
+MAP_SPOTS = 2                       # road-end spots per region where a place to discover is put first
+MAP_SPUR_GAP = 230                  # a side road stops this far short of its spot (the place needs room)

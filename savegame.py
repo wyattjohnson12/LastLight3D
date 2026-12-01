@@ -25,6 +25,9 @@ import arcade
 
 from settings import *
 import biomes
+import invorder
+import hotbars
+import durability
 import swamp
 from world import LAYERS, Animal, Boss, Zombie
 
@@ -68,10 +71,11 @@ def read_save(path):
 
 
 def delete_save(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+    for f in (path, os.path.splitext(path)[0] + ".log.jsonl"):     # and its activity log (gamelog.py)
+        try:
+            os.remove(f)
+        except OSError:
+            pass
 
 
 def save_label(meta):
@@ -108,7 +112,9 @@ class SaveGame:
         return {
             "name": p.name, "layer": p.layer, "x": round(p.sprite.center_x, 1), "y": round(p.sprite.center_y, 1),
             "health": p.health, "hunger": p.hunger, "thirst": p.thirst, "energy": p.energy, "warmth": p.warmth,
-            "inv": p.inv, "hotbar": p.hotbar, "equip": p.equip, "selected": p.selected,
+            "inv": p.inv, "hotbar": p.hotbar, "equip": p.equip, "wear": dict(p.wear), "selected": p.selected,
+            "inv_order": list(getattr(p, "inv_order", [])),     # their own backpack order (invorder.py)
+            "hotbars": hotbars.pack(p.hotbars), "hb_active": p.hb_active,
             "alive": p.alive, "respawn_t": p.respawn_t, "kills": p.kills,
             "stats": dict(getattr(p, "stats", None) or {}),     # progress.py run stats
         }
@@ -126,10 +132,15 @@ class SaveGame:
         p.health, p.hunger, p.thirst, p.energy, p.warmth = (
             float(rec.get(k, STAT_MAX)) for k in ("health", "hunger", "thirst", "energy", "warmth"))
         p.inv = _items(rec.get("inv"))
+        p.inv_order = invorder.load(rec.get("inv_order"))   # older saves: none, so the usual order
         hb = [i if i in ITEMS else None for i in rec.get("hotbar", [])][:HOTBAR_SLOTS]
-        p.hotbar = hb + [None] * (HOTBAR_SLOTS - len(hb))
+        p.hotbars = hotbars.unpack(rec.get("hotbars"), fallback_slots=hb)   # older saves: their hotbar = Custom
+        if not rec.get("hotbars"):
+            hotbars.fill_from(p.hotbars, p.inv)          # ...and Consumables / Weapons fill from the backpack
+        p.hb_active = hotbars.clamp_active(p.hotbars, rec.get("hb_active", hotbars.DEFAULT_ACTIVE))
         eq = rec.get("equip") or {}
         p.equip = {s: (eq.get(s) if eq.get(s) in ITEMS else None) for s in ARMOR_SLOTS}
+        p.wear = durability.clean(rec.get("wear"))        # older saves: none - everything in perfect shape
         p.selected = max(0, min(HOTBAR_SLOTS - 1, int(rec.get("selected", 0))))
         p.kills = int(rec.get("kills", 0))
         p.stats = {k: int(v) for k, v in (rec.get("stats") or {}).items()}   # older saves: none
@@ -218,9 +229,10 @@ class SaveGame:
             "regrow": [[round(t, 1), n.idx] for t, n in self.regrow],
             "base": self.base_save(),         # base.py: nodes that grew back elsewhere, cleared spots
             "biomes": self.biome_save(),      # biomes.py: each plug-in's own state (terrain.py: worn ground)
-            "structs": [[s.kind, s.center_x, s.center_y, s.layer, round(s.hp, 1), int(s.lit), round(s.out_t, 1)]
-                        for s in self.structs.values()],
+            "structs": [[s.kind, s.center_x, s.center_y, s.layer, round(s.hp, 1), int(s.lit), round(s.out_t, 1),
+                         round(s.angle, 1)] for s in self.structs.values()],     # (angle: buildline.py)
             "storage": self.storage,
+            "defenses": self.defense_save(),   # defenses.py: the auto-craft arrows toggle
             "zombies": [[z.kind, round(z.center_x, 1), round(z.center_y, 1), z.layer, z.hp]
                         for L in self.layers.values() for z in L.zombies],
             "bosses": [[b.kind, round(b.center_x, 1), round(b.center_y, 1), b.hp, b.max_hp] for b in self.over.bosses
@@ -262,13 +274,14 @@ class SaveGame:
                 n.timer, n.hp = float(timer), hp
         self.regrow = [[float(t), self.nodes[i]] for t, i in data.get("regrow", []) if 0 <= i < len(self.nodes)]
         self.fix_respawn_queue()              # base.py: old saves' stumps now grow back somewhere else
-        for kind, x, y, layer, hp, lit, out_t in data.get("structs", []):
+        for kind, x, y, layer, hp, lit, out_t, *more in data.get("structs", []):
             if kind in ITEMS and layer in LAYERS:
-                s = self.add_structure(kind, x, y, layer=layer)
+                s = self.add_structure(kind, x, y, layer=layer, angle=float(more[0]) if more else 0.0)
                 s.hp = float(hp)
                 s.out_t = float(out_t)
                 self.set_fire(s, bool(lit))
         self.storage = _items(data.get("storage"))
+        self.defense_load(data.get("defenses"))     # defenses.py (older saves: auto-craft off)
         self.storage_ver += 1
         for kind, x, y, layer, hp in data.get("zombies", []):
             if kind in ZOMBIES and layer in LAYERS:

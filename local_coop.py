@@ -43,6 +43,7 @@ class Slot:
         self.gui = arcade.Camera2D()
         self.cam_pos = list(player.pos)
         self.message, self.message_t = "", 0.0
+        self.message_loot = None
         self.pad_was = True
         self.vw, self.vh = FULL_W, FULL_H
 
@@ -215,12 +216,14 @@ class LocalCoop:
             return
         if cur is not None:
             cur.message, cur.message_t = self.message, self.message_t
+            cur.message_loot = getattr(self, "message_loot", None)
             cur.pad_was = self.pad_was
         self.focused = s
         self.me = s.p
         self.camera, self.gui = s.camera, s.gui
         self.cam_pos = s.cam_pos
         self.message, self.message_t = s.message, s.message_t
+        self.message_loot = s.message_loot
         self.pad_was = s.pad_was
         self.use_pad = not s.kb
         self.txt_prefix = f"v{self.slots.index(s)}:"
@@ -229,6 +232,7 @@ class LocalCoop:
         cur = getattr(self, "focused", None)
         if cur is not None:
             cur.message, cur.message_t = self.message, self.message_t
+            cur.message_loot = getattr(self, "message_loot", None)
         self.focused = None
 
     def slot_of(self, p):
@@ -240,13 +244,15 @@ class LocalCoop:
     def kb_slot(self):
         return next((s for s in self.slots if s.kb), None)
 
-    def local_say(self, msg, t, to):
+    def local_say(self, msg, t, to, loot=None):
         for s in self.slots:
             if to is None or s.p is to:
                 if s is self.focused:
                     self.message, self.message_t = msg, t
+                    self.message_loot = (msg, loot)
                 else:
                     s.message, s.message_t = msg, t
+                    s.message_loot = (msg, loot)
 
     def local_rumble(self, strength, duration, to):
         for s in self.slots:
@@ -403,8 +409,12 @@ class LocalCoop:
                 self.draw_storage()
             elif self.ui_open == "pets":
                 self.draw_pets()
+            elif self.ui_open == "journal":
+                self.draw_journal()          # journal.py
             if self.paused:
                 self.draw_help(True)
+                self.draw_pause_journal_button(*self.mouse_screen)
+            self.draw_message()      # the menu owner's message, over the menu
             self.camera, self.gui = cam, gui
 
     def _local_visibility(self):

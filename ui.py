@@ -9,11 +9,20 @@ import arcade
 import art
 import art_extra  # noqa: F401  (registers the new icons)
 import biomes
+import buildline
+import durability
 import explore
+import invorder
 import updates
 import lairs
 import savegame
+import scrap
 from settings import *
+
+# Equip Best / Strongest / Warmest (backpack): keys and button labels
+EQUIP_BUTTONS = (("best", "Best"), ("strong", "Strongest"), ("warm", "Warmest"))
+EQUIP_KEYS = {arcade.key.Z: "best", arcade.key.X: "strong", arcade.key.C: "warm"}
+EQUIP_KEY_NAMES = {"best": "Z", "strong": "X", "warm": "C"}
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 AMOUNTS = [1, 5, 10, "All"]
@@ -34,23 +43,43 @@ def ease(t):
 
 class UI:
     # ------------------------------------------------------------------ text helpers
-    def txt(self, key, text, x, y, color=(255, 255, 255), size=13, anchor_x="left", bold=False, anchor_y="baseline"):
+    def txt(self, key, text, x, y, color=(255, 255, 255), size=13, anchor_x="left", bold=False, anchor_y="baseline",
+            max_w=None):
+        """Draw a cached line of text. max_w: the most room it has (px) - a longer line shrinks its font (down to
+        8) and, if that's still not enough, is cut short with '...'. Worked out once per text, not every frame."""
         key = self.txt_prefix + key if getattr(self, "txt_prefix", "") else key
         t = self.texts.get(key)
+        fit = (text, size, max_w)
         if t is None:
             t = arcade.Text(text, x, y, color, size, anchor_x=anchor_x, anchor_y=anchor_y, bold=bold, font_name=FONT)
+            t.fit = None
             self.texts[key] = t
         else:
-            if t.text != text:
-                t.text = text
             if (t.x, t.y) != (x, y):
                 t.position = (x, y)
             if t.color != color:
                 t.color = color
-            if t.font_size != size:
-                t.font_size = size
+            if getattr(t, "fit", None) != fit:
+                if t.text != text:
+                    t.text = text
+                if t.font_size != size:
+                    t.font_size = size
+        if max_w and getattr(t, "fit", None) != fit:
+            self._fit_text(t, text, size, max_w)
+        t.fit = fit
         t.draw()
         return t
+
+    @staticmethod
+    def _fit_text(t, text, size, max_w):
+        """Shrink t's font until text fits in max_w px; past 8 pt, cut it short with '...'."""
+        while t.content_width > max_w and t.font_size > 8:
+            t.font_size = max(8, t.font_size - 0.5)
+        if t.content_width > max_w:
+            words = text
+            while len(words) > 4 and t.content_width > max_w:
+                words = words[:-2].rstrip()
+                t.text = words + "..."
 
     def panel(self, l, r, b, t, alpha=170):
         arcade.draw_lrbt_rectangle_filled(l, r, b, t, (14, 18, 22, alpha))
@@ -106,10 +135,14 @@ class UI:
                 self.draw_storage()
             elif self.ui_open == "pets":
                 self.draw_pets()
+            elif self.ui_open == "journal":
+                self.draw_journal()          # journal.py
             if self.paused:
                 self.draw_help(True)
+                self.draw_pause_journal_button(*self.mouse_screen)
         if not me.alive:
             self.draw_dead()
+        self.draw_message()          # last: on top of any open menu (split screen: in each player's slice)
 
     def draw_ground_hazards(self):
         if self.view_layer != "over":
@@ -294,9 +327,13 @@ class UI:
                 arcade.draw_texture_rect(art.icon(it), arcade.XYWH(l + slot / 2, 14 + slot / 2, s, s))
                 self.txt(f"hc{i}", str(me.inv.get(it, 0)), l + slot - 5, 18, (255, 255, 255), 11,
                          anchor_x="right", bold=True)
+                self.draw_wear_bar(durability.fraction(me, it), l, l + slot, 14)
         sel = me.hotbar[me.selected]
         self.txt("sel", ITEMS[sel]["name"] if sel else "Fists", W / 2, 14 + slot + 10, (255, 230, 170), 12,
                  anchor_x="center", bold=True)
+        if W >= 800:                     # hotbars.py: which hotbar this is
+            self.txt("hbname", me.hotbars[me.hb_active]["name"].upper(), x0, 14 + slot + 10, (200, 200, 200, 170),
+                     10, bold=True)
         hint = self.context_hint()
         if hint:
             self.txt("hint", hint, W / 2, 14 + slot + 32, (210, 220, 210, 200), 11, anchor_x="center")
@@ -316,17 +353,48 @@ class UI:
         if warn and me.alive:
             self.txt("warn", "   ".join(warn), W - 18, 100, (255, 140, 120) if not me.in_hut else (160, 230, 160),
                      12, anchor_x="right", bold=True)
-        if self.message_t > 0:
-            a = int(255 * min(1, self.message_t))
-            t = self.txt("msg", self.message, W / 2, 138, (255, 240, 210, a), 14, anchor_x="center", bold=True)
-            half = t.content_width / 2 + 14
-            arcade.draw_lrbt_rectangle_filled(W / 2 - half, W / 2 + half, 130, 160, (10, 12, 16, int(a * 0.6)))
-            t.draw()
+        self.draw_hotbar_switch(me)      # hotbars.py: the strip at the top / the wheel
         corner = "Y backpack   B use/eat   MENU help" if self.use_pad else "TAB backpack   E use   F pets   ESC help"
         if W >= 800:     # split screen is too narrow - the hotbar needs the room
             self.txt("tabhint", corner, W - 18, 18, (200, 200, 200, 150), 10, anchor_x="right")
         if self.pad.connected:
             self.txt("padname", "Controller connected", 18, 18, (170, 220, 170, 150), 10)
+
+    def draw_message(self):
+        """The current on-screen message (and search loot). Drawn last, so it shows over any open menu."""
+        if self.message_t <= 0 or not self.message:
+            return
+        a = int(255 * min(1, self.message_t))
+        menu = bool(self.ui_open) or self.paused
+        if self.paused:
+            y = H - 30                                 # pause screen: above the PAUSED title
+        else:
+            y = max(26, 138 if not menu else H / 2 - 322)     # over a menu: just below the menu panels
+        t = self.txt("msg", self.message, W / 2, y, (255, 240, 210, a), 14, anchor_x="center", bold=True,
+                     max_w=W - 60)
+        half = t.content_width / 2 + 14
+        arcade.draw_lrbt_rectangle_filled(W / 2 - half, W / 2 + half, y - 8, y + 22,
+                                          (10, 12, 16, int(a * (0.92 if menu else 0.6))))
+        if menu:
+            arcade.draw_lrbt_rectangle_outline(W / 2 - half, W / 2 + half, y - 8, y + 22, (255, 214, 140, a // 2), 1)
+        t.draw()
+        ml = getattr(self, "message_loot", None)
+        if ml and ml[1] and ml[0] == self.message and not menu:     # over a menu the text alone says it
+            self.draw_loot_row(ml[1], a, y + 28)
+
+    def draw_loot_row(self, loot, a, b=166):
+        """Search results: a row of item icons with counts, just above the message box."""
+        loot = [(i, n) for i, n in loot if i in ITEMS][:8]
+        if not loot:
+            return
+        cell = 64 if W >= 800 else 52
+        half = len(loot) * cell / 2
+        t = b + 40
+        arcade.draw_lrbt_rectangle_filled(W / 2 - half - 6, W / 2 + half + 6, b, t, (10, 12, 16, int(a * 0.6)))
+        for k, (it, n) in enumerate(loot):
+            cx = W / 2 - half + k * cell + cell / 2
+            arcade.draw_texture_rect(art.icon(it), arcade.XYWH(cx - 10, (b + t) / 2, 30, 30), alpha=a)
+            self.txt(f"loot{k}", f"x{n}", cx + 8, b + 8, (255, 236, 170, a), 12, bold=True)
 
     def draw_boss_bar(self):
         bosses = list(self.over.bosses)
@@ -379,6 +447,12 @@ class UI:
                 return "No arrows!  Craft Arrows in the Supplies tab (wood, stone, fiber)"
             return f"{'RT / A' if pad else 'Left-click'}  shoot where you aim   ({n} arrows)"
         if sel and ITEMS[sel]["kind"] == "build":
+            why = getattr(self, "_place_why", None)      # view3d.py: the preview is red - say why
+            if why:
+                return f"Can't place {ITEMS[sel]['name']} here: {why}"
+            if buildline.rotates(sel):       # buildline.py: turn it, then chain pieces onto its ends
+                return (f"{use}  place {ITEMS[sel]['name']}   {'D-pad L/R' if pad else 'R / SHIFT+R'}  turn "
+                        f"({int(getattr(me, 'build_rot', 0)) % 360}°)   aim at a piece's end to join on")
             return f"{use}  place {ITEMS[sel]['name']}"
         if sel and ITEMS[sel]["kind"] == "food":
             return f"{use}  eat {ITEMS[sel]['name']}     {'B' if pad else 'Q'}  quick eat/drink"
@@ -403,9 +477,81 @@ class UI:
         cy = top - (idx // cols + 1) * (size + gap)
         return cx, cx + size, cy, cy + size
 
-    def inv_items(self):
-        order = list(ITEMS)
-        return sorted(self.me.inv.items(), key=lambda kv: order.index(kv[0]))
+    def inv_items(self, tab=0):
+        """What's in my backpack, in my own order (invorder.py), filtered by a backpack tab."""
+        me = self.me
+        return invorder.ordered(me.inv_order, me.inv, tab)
+
+    # --- backpack tabs and moving items around (the order is each player's own)
+    INV_HOLD = 0.4                      # controller: hold A this long on an item to pick it up
+
+    def inv_tab_rects(self):
+        l, b, pw, ph = self.inv_layout()
+        return [(i, (l + 24 + i * 59, l + 24 + i * 59 + 55, b + ph - 60, b + ph - 40))
+                for i in range(len(invorder.TABS))]
+
+    def set_inv_tab(self, tab, opening=False):
+        self.me.inv_tab = tab % len(invorder.TABS)
+        self.grid_first("inv", 0, self.INV_COLS, self.INV_ROWS)     # back to the top of the grid
+        self._grid_scroll["inv"] = 0
+        if opening:                      # a picked-up item can be carried to another tab, not out of the menu
+            self.inv_held = self.inv_drag = self._inv_press = None
+
+    def inv_cell_at(self, x, y):
+        """('item', it) on a backpack item, ('empty', None) on an empty cell, else None."""
+        for it, (l, r, b, t) in self.inv_slots():
+            if l < x < r and b < y < t:
+                return "item", it
+        l, b, pw, ph = self.inv_layout()
+        top = self.inv_grid_top()
+        for idx in range(self.INV_COLS * self.INV_ROWS):
+            cl, cr, cb, ct = self.grid_rect(l + 24, top, idx, self.INV_COLS)
+            if cl < x < cr and cb < y < ct:
+                return "empty", None
+        return None
+
+    def inv_drop(self, x, y):
+        """Put the held item down at (x, y): swap with the item there, or to the end on an empty cell."""
+        held, self.inv_held = getattr(self, "inv_held", None), None
+        cell = self.inv_cell_at(x, y)
+        if not held or cell is None:
+            return False
+        invorder.swap(self.me.inv_order, held, cell[1])
+        self._play("pickup", 0.15)          # only you hear it (it is just your own view)
+        return True
+
+    def inv_mouse_release(self, x, y):
+        """Mouse: let go of a dragged item. A click without moving still puts it on the hotbar."""
+        drag, self.inv_drag = getattr(self, "inv_drag", None), None
+        if not drag:
+            return
+        item, (sx, sy) = drag
+        if abs(x - sx) + abs(y - sy) < 8:
+            self.inv_held = None
+            self.inv_pick(item)
+            return
+        self.inv_drop(x, y)
+
+    def inv_pick(self, it):
+        """What clicking an item always did: put it in the selected hotbar slot (armor: wear it)."""
+        self.action("assign", item=it, s=self.me.selected)
+
+    def inv_pad_hold(self, pad, dt):
+        """Controller, every frame in the backpack: tap A = hotbar, hold A = pick the item up."""
+        press = getattr(self, "_inv_press", None)
+        if not press:
+            return
+        item, t = press
+        if "a" in pad.down:
+            t += dt
+            if t >= self.INV_HOLD:
+                self._inv_press = None
+                self.inv_held = item
+                return
+            self._inv_press = (item, t)
+            return
+        self._inv_press = None
+        self.inv_pick(item)
 
     # --- item grids that scroll a row at a time (the backpack has no size limit, so it can be long)
     def grid_first(self, key, total, cols, rows):
@@ -445,17 +591,78 @@ class UI:
 
     def inv_grid_top(self):
         l, b, pw, ph = self.inv_layout()
-        return b + ph - 56
+        return b + ph - 74           # leaves room for the backpack tabs
 
     def inv_slots(self):
         """The backpack items you can see right now: [(item, rect), ...] (scrolled)."""
         l, b, pw, ph = self.inv_layout()
         top = self.inv_grid_top()
-        items = self.inv_items()
+        items = self.inv_items(getattr(self.me, "inv_tab", 0))
         cols, rows = self.INV_COLS, self.INV_ROWS
         first = self.grid_first("inv", len(items), cols, rows) * cols
         shown = items[first:first + cols * rows]
         return [(it, self.grid_rect(l + 24, top, i, cols)) for i, (it, _) in enumerate(shown)]
+
+    def inv_item_at(self, x, y):
+        """The backpack item under (x, y), or None."""
+        return next((it for it, (l, r, b, t) in self.inv_slots() if l < x < r and b < y < t), None)
+
+    def scrap_button(self):
+        """The SCRAP mode switch beside the BACKPACK title (scrap.py)."""
+        l, b, pw, ph = self.inv_layout()
+        return l + 290, l + 384, b + ph - 38, b + ph - 16
+
+    def equip_buttons(self):
+        """The Equip Best / Strongest / Warmest buttons beside the worn gear: [(mode, label, rect), ...]."""
+        l, b, pw, ph = self.inv_layout()
+        x0, x1 = l + 322, l + 404
+        return [(m, lab, (x0, x1, b + 146 - i * 25, b + 166 - i * 25)) for i, (m, lab) in enumerate(EQUIP_BUTTONS)]
+
+    def repair_button(self):
+        """The "Repair mode" switch below Armor / Warmth - only next to an Anvil (durability.py)."""
+        if not self.me or not self.station_ok(self.me, "anvil"):
+            self.repair_mode = False
+            return None
+        l, b, pw, ph = self.inv_layout()
+        return (l + 236, l + 316, b + 92, b + 110)
+
+    @staticmethod
+    def draw_wear_bar(frac, l, r, b):
+        """A thin bar along the bottom of a slot: how much life a worn item has left (nothing when new)."""
+        if frac >= 1:
+            return
+        col = (110, 210, 110) if frac > 0.5 else (230, 200, 80) if frac > 0.2 else (230, 80, 70)
+        arcade.draw_lrbt_rectangle_filled(l + 4, r - 4, b + 2, b + 6, (0, 0, 0, 170))
+        arcade.draw_lrbt_rectangle_filled(l + 4, l + 4 + (r - l - 8) * max(0.03, frac), b + 2, b + 6, col)
+
+    def wear_hint(self, p, item, slot=None):
+        left, full = durability.points(p, item, slot), durability.max_points(item)
+        text = f"Durability {math.ceil(left)}/{full}."
+        if left < full and self.station_ok(p, "anvil"):
+            cost = durability.repair_cost(item, left / full)
+            how = "click it in Repair mode" if self.use_pad else "R or Repair mode + click"
+            if cost:
+                text += "  Repair (" + how + "): " + ", ".join(f"{v} {ITEMS[k]['name'].lower()}"
+                                                              for k, v in cost.items()) + "."
+        return text
+
+    def hovered_gear(self):
+        """(item, slot) of the gear under the mouse in the backpack, or (None, None)."""
+        x, y = self.mouse_screen
+        for slot, (l, r, b, t) in self.worn_slots():
+            if l < x < r and b < y < t and self.me.equip.get(slot):
+                return self.me.equip[slot], slot
+        for it, (l, r, b, t) in self.inv_slots():
+            if l < x < r and b < y < t:
+                return it, None
+        return None, None
+
+    def repair_hovered(self):
+        it, slot = self.hovered_gear()
+        if slot:
+            self.action("fix", slot=slot)
+        elif durability.wears(it):
+            self.action("fix", item=it)
 
     def worn_slots(self):
         l, b, pw, ph = self.inv_layout()
@@ -466,6 +673,16 @@ class UI:
         l, b, pw, ph = self.inv_layout()
         x0 = l + 410
         return [(i, (x0 + i * 136, x0 + i * 136 + 130, b + ph - 82, b + ph - 54)) for i in range(len(TAB_NAMES))]
+
+    def craft_amount_rects(self):
+        """The x1 / x5 / x10 / MAX buttons at the top right of the crafting side."""
+        l, b, pw, ph = self.inv_layout()
+        return [(i, (l + 734 + i * 56, l + 786 + i * 56, b + ph - 48, b + ph - 22)) for i in range(len(AMOUNTS))]
+
+    def craft_times(self, modifiers=0):
+        """How many times one click crafts (Shift-click = as many as you can)."""
+        amt = "All" if modifiers & arcade.key.MOD_SHIFT else AMOUNTS[getattr(self, "craft_amount", 0)]
+        return CRAFT_MAX if amt == "All" else amt
 
     CRAFT_ROWS, ROW_PITCH = 12, 36      # recipes shown at once; a longer tab scrolls
 
@@ -528,10 +745,12 @@ class UI:
                 self.grid_scroll("st_t", steps, len(self.storage), 6, 5)
         elif self.ui_open == "pets":
             self.scroll_pets(steps)
+        elif self.ui_open == "journal":
+            self.scroll_journal(steps)       # journal.py
 
     def ui_scroll_key(self, key):
         """UP / DOWN / PAGE UP / PAGE DOWN in a menu. True if the key was used."""
-        if self.ui_open not in ("inv", "pets", "storage") or not self.me:
+        if self.ui_open not in ("inv", "pets", "storage", "journal") or not self.me:
             return False
         page = self.CRAFT_ROWS if self.ui_open == "inv" else 4
         step = {arcade.key.UP: -1, arcade.key.DOWN: 1, arcade.key.PAGEUP: -page,
@@ -559,15 +778,47 @@ class UI:
         self.txt("invt", "BACKPACK", l + 24, b + ph - 36, (255, 230, 170), 18, bold=True)
         self.txt("crt", "CRAFTING", l + 410, b + ph - 36, (255, 230, 170), 18, bold=True)
         tabkeys = "LT / RT" if self.use_pad else "click or LEFT / RIGHT"
-        self.txt("crs", f"tabs: {tabkeys}", l + 540, b + ph - 36, (170, 170, 170), 11)
+        self.txt("crs", f"tabs: {tabkeys}", l + 540, b + ph - 36, (170, 170, 170), 11, max_w=186)
         mx, my = self.mouse_screen
-        tip = None
+        for i, (al, ar, ab, at) in self.craft_amount_rects():      # how many one click makes
+            on = i == getattr(self, "craft_amount", 0)
+            arcade.draw_lrbt_rectangle_filled(al, ar, ab, at, (255, 214, 140, 110) if on else (40, 46, 56, 230))
+            arcade.draw_lrbt_rectangle_outline(al, ar, ab, at, (255, 255, 255, 60), 1)
+            self.txt(f"cam{i}", f"x{AMOUNTS[i]}" if AMOUNTS[i] != "All" else "MAX", (al + ar) / 2, ab + 7,
+                     (255, 255, 255), 11, anchor_x="center", bold=on)
+        sl, sr, sb, st = self.scrap_button()
+        scrapping = getattr(self, "scrap_mode", False)
+        hover = sl < mx < sr and sb < my < st
+        arcade.draw_lrbt_rectangle_filled(sl, sr, sb, st, (170, 60, 50, 230) if scrapping else
+                                          (70, 60, 60, 230) if hover else (44, 40, 44, 230))
+        arcade.draw_lrbt_rectangle_outline(sl, sr, sb, st, (255, 150, 130, 150), 1)
+        self.txt("scrb", "SCRAP: ON" if scrapping else "SCRAP: OFF", (sl + sr) / 2, sb + 7, (255, 230, 220), 11,
+                 anchor_x="center", bold=scrapping, max_w=sr - sl - 8)
+        tip = tip_slot = None
         top = self.inv_grid_top()
         shown = self.inv_slots()
+        tab = getattr(me, "inv_tab", 0)
+        held = getattr(self, "inv_held", None)
+        for i, (tl, tr, tb, tt) in self.inv_tab_rects():           # backpack filter tabs
+            on = i == tab
+            hover = tl < mx < tr and tb < my < tt
+            arcade.draw_lrbt_rectangle_filled(tl, tr, tb, tt, (255, 214, 140, 90) if on else
+                                              (60, 66, 76, 220) if hover else (34, 40, 48, 220))
+            self.txt(f"itab{i}", invorder.TABS[i][0], (tl + tr) / 2, tb + 5, (255, 255, 255) if on else
+                     (190, 190, 190), 11, anchor_x="center", bold=on)
+        ikeys = "L-stick" if self.use_pad else "[ ]"
+        self.txt("itabk", f"tabs: {ikeys}", l + 180, b + ph - 32, (150, 150, 150), 10, max_w=104)
+        if not shown:
+            self.txt("iempty", f"No {invorder.TABS[tab][1].lower()} yet." if tab else "Your backpack is empty.",
+                     l + 24 + 175, top - 40, (150, 150, 150), 12, anchor_x="center")
+        else:
+            self.txt("iempty", "", l + 24, top - 40, (150, 150, 150), 12)
         for idx in range(self.INV_COLS * self.INV_ROWS):
             cl, cr, cb, ct = self.grid_rect(l + 24, top, idx, self.INV_COLS)
             if idx < len(shown) and shown[idx][0] in me.hotbar:
                 arcade.draw_lrbt_rectangle_filled(cl - 2, cr + 2, cb - 2, ct + 2, (255, 214, 120, 60))
+            if held and (idx < len(shown) and shown[idx][0] == held):
+                arcade.draw_lrbt_rectangle_filled(cl - 3, cr + 3, cb - 3, ct + 3, (140, 220, 255, 110))
             arcade.draw_lrbt_rectangle_filled(cl, cr, cb, ct, (34, 40, 48, 230))
             arcade.draw_lrbt_rectangle_outline(cl, cr, cb, ct, (255, 255, 255, 35), 1)
             if idx < len(shown):
@@ -575,10 +826,13 @@ class UI:
                 arcade.draw_texture_rect(art.icon(it), arcade.XYWH((cl + cr) / 2, (cb + ct) / 2 + 3, 40, 40))
                 self.txt(f"ic{idx}", str(me.inv.get(it, 0)), cr - 5, cb + 4, (255, 255, 255), 11, anchor_x="right",
                          bold=True)
+                if self.scrap_armed(("item", it)):       # scrap.py: waiting for the second press
+                    arcade.draw_lrbt_rectangle_outline(cl - 1, cr + 1, cb - 1, ct + 1, (255, 90, 70), 3)
+                self.draw_wear_bar(durability.fraction(me, it), cl, cr, cb)
                 if cl < mx < cr and cb < my < ct:
                     tip = it
         # no item is ever lost: a long backpack just scrolls
-        self.draw_grid_bar("inv", l + 24 + self.INV_COLS * (self.SLOT + self.GAP), top, len(me.inv),
+        self.draw_grid_bar("inv", l + 24 + self.INV_COLS * (self.SLOT + self.GAP), top, len(self.inv_items(tab)),
                            self.INV_COLS, self.INV_ROWS, "inv")
         # worn gear
         self.txt("worn", "WEARING", l + 24, b + 172, (255, 230, 170), 12, bold=True)
@@ -588,27 +842,54 @@ class UI:
             arcade.draw_lrbt_rectangle_outline(cl, cr, cb, ct, (150, 180, 255, 90), 1)
             if it:
                 arcade.draw_texture_rect(art.icon(it), arcade.XYWH((cl + cr) / 2, (cb + ct) / 2 + 3, 40, 40))
+                self.draw_wear_bar(durability.fraction(me, slot=slot), cl, cr, cb)
                 if cl < mx < cr and cb < my < ct:
-                    tip = it
+                    tip, tip_slot = it, slot
             else:
                 self.txt(f"ws{slot}", SLOT_NAMES[slot], (cl + cr) / 2, cb + 26, (130, 140, 160), 10,
                          anchor_x="center")
+        pad = self.use_pad
+        for i, (mode, lab, (el, er, eb, et)) in enumerate(self.equip_buttons()):
+            hover = el < mx < er and eb < my < et
+            arcade.draw_lrbt_rectangle_filled(el, er, eb, et, (70, 90, 120, 230) if hover else (40, 46, 60, 230))
+            arcade.draw_lrbt_rectangle_outline(el, er, eb, et, (150, 180, 255, 90), 1)
+            key = "" if pad else EQUIP_KEY_NAMES[mode]
+            self.txt(f"eqb{i}", f"{lab}" + (f" ({key})" if key else ""), (el + er) / 2, eb + 5, (230, 235, 255), 10,
+                     anchor_x="center", bold=hover, max_w=er - el - 6)
         self.txt("ar1", f"Armor  {me.gear('armor')}", l + 240, b + 140, (200, 210, 230), 12, bold=True)
         self.txt("ar2", f"Warmth {me.gear('warmth')}", l + 240, b + 118, (170, 215, 255), 12, bold=True)
+        rb = self.repair_button()
+        if rb:                                     # durability.py: next to an Anvil
+            on = getattr(self, "repair_mode", False)
+            hover = rb[0] < mx < rb[1] and rb[2] < my < rb[3]
+            arcade.draw_lrbt_rectangle_filled(*rb, (150, 110, 60, 230) if on else
+                                              (70, 90, 120, 230) if hover else (40, 46, 60, 230))
+            arcade.draw_lrbt_rectangle_outline(*rb, (255, 214, 140, 140), 1)
+            self.txt("rpb", "Repair: ON" if on else "Repair mode", (rb[0] + rb[1]) / 2, rb[2] + 5, (255, 236, 200),
+                     10, anchor_x="center", bold=on, max_w=rb[1] - rb[0] - 6)
         if tip:
-            self.txt("tipn", ITEMS[tip]["name"], l + 24, b + 66, (255, 230, 170), 14, bold=True)
-            self.txt("tipd", ITEMS[tip]["desc"], l + 24, b + 44, (210, 210, 210), 11)
+            self.txt("tipn", ITEMS[tip]["name"], l + 24, b + 66, (255, 230, 170), 14, bold=True, max_w=370)
+            self.txt("tipd", ITEMS[tip]["desc"], l + 24, b + 44, (210, 210, 210), 11, max_w=370)
             kind = ITEMS[tip]["kind"]
             how = {"armor": "Click to wear it (click a worn item to take it off).",
                    "material": "Crafting material.",
                    "petarmor": "Put it on a pet: open the Pets menu (P / D-pad up)."}.get(kind, f"Click to put it in hotbar slot {me.selected + 1}.")
-            self.txt("tiph", how, l + 24, b + 24, (150, 150, 150), 10)
+            if scrapping and tip in me.inv:          # scrap.py: what taking it apart would give
+                rec, why = scrap.scrappable(tip)
+                how = why or (f"Scrap (click twice): " + scrap.cost_text(
+                    scrap.scrap_return(rec["cost"], self.item_condition(me, tip))))
+            elif durability.wears(tip):
+                how = self.wear_hint(me, tip, tip_slot) + "   " + how
+            self.txt("tiph", how, l + 24, b + 24, (255, 170, 150) if scrapping else (150, 150, 150), 10, max_w=370)
         else:
             keys = "LB/RB" if self.use_pad else "1-8"
-            self.txt("tipn", "Hover an item to inspect it.", l + 24, b + 66, (170, 170, 170), 12)
-            self.txt("tipd", f"Click: put in hotbar slot {me.selected + 1} ({keys}). Armor: wear it.",
-                     l + 24, b + 44, (150, 150, 150), 11)
-            self.txt("tiph", "", l + 24, b + 24, (150, 150, 150), 10)
+            self.txt("tipn", "Hover an item to inspect it.", l + 24, b + 66, (170, 170, 170), 12, max_w=370)
+            move = "hold A" if self.use_pad else "drag"
+            self.txt("tipd", f"Click: hotbar slot {me.selected + 1} ({keys}). Move: {move}. Armor: wear.",
+                     l + 24, b + 44, (150, 150, 150), 11, max_w=370)
+            scrap_how = ("Scrap: SCRAP ON, then A on an item twice" if self.use_pad
+                         else "Scrap: right-click or DELETE on an item twice")
+            self.txt("tiph", scrap_how + ".", l + 24, b + 24, (150, 150, 150), 10, max_w=370)
 
         for i, (tl, tr, tb, tt) in self.tab_rects():
             on = i == self.craft_tab
@@ -631,7 +912,8 @@ class UI:
             item = rec["item"]
             arcade.draw_texture_rect(art.icon(item), arcade.XYWH(rl + 20, (rb + rt) / 2, 28, 28))
             label = ITEMS[item]["name"] + (f" x{rec['n']}" if rec["n"] > 1 else "")
-            self.txt(f"rn{gi}", label, rl + 42, rb + 10, (255, 255, 255) if ok else (160, 160, 160), 12, bold=True)
+            self.txt(f"rn{gi}", label, rl + 42, rb + 10, (255, 255, 255) if ok else (160, 160, 160), 12, bold=True,
+                     max_w=190)
             parts = []
             for k, v in rec["cost"].items():
                 parts.append(f"{v} {ITEMS[k]['name'].lower()}")
@@ -640,7 +922,7 @@ class UI:
             at = f"  @ {STATIONS[rec['at']]}" if rec["at"] else ""
             col = (140, 230, 140) if ok else (230, 200, 120) if not station_ok and all(
                 self.have(me, k, use_store) >= v for k, v in rec["cost"].items()) else (230, 130, 120)
-            self.txt(f"rc{gi}", cost + at, rr - 10, rb + 10, col, 10, anchor_x="right")
+            self.txt(f"rc{gi}", cost + at, rr - 10, rb + 10, col, 10, anchor_x="right", max_w=rr - rl - 250)
             if hover:
                 hover_desc = ITEMS[item]["desc"]
         bar = self.craft_scrollbar()
@@ -656,23 +938,42 @@ class UI:
             self.txt("crmore", f"recipes {first + 1}-{min(n, first + self.CRAFT_ROWS)} of {n}  -  {note}  "
                      f"({how} to scroll)", l + pw - 22, tb - 14, (255, 214, 140), 10, anchor_x="right")
         stations = [("Workbench", self.station_ok(me, "workbench")), ("Furnace", self.station_ok(me, "furnace")),
-                    ("Fire", self.station_ok(me, "campfire")), ("Team storage", use_store)]
+                    ("Fire", self.station_ok(me, "campfire")), ("Anvil", self.station_ok(me, "anvil")),
+                    ("Team storage", use_store)]
         line = "   ".join(f"{n} {'YES' if ok else '-'}" for n, ok in stations)
-        self.txt("stations", "Nearby:  " + line, l + 410, b + 44, (170, 200, 170), 11, bold=True)
-        self.txt("tipd2", hover_desc or "Yellow cost = you have the stuff, but need to stand at that station.",
-                 l + 410, b + 22, (210, 210, 210) if hover_desc else (140, 140, 140), 10)
+        self.txt("stations", "Nearby:  " + line, l + 410, b + 44, (170, 200, 170), 11, bold=True, max_w=pw - 432)
+        how_many = "X: craft amount" if self.use_pad else "Shift-click = max"
+        self.txt("tipd2", hover_desc or f"Yellow cost = you have the stuff, but need to stand at that station.  "
+                 f"{how_many}.",
+                 l + 410, b + 22, (210, 210, 210) if hover_desc else (140, 140, 140), 10, max_w=pw - 432)
+        drag = getattr(self, "inv_drag", None)
+        moving = self.use_pad or (drag and abs(mx - drag[1][0]) + abs(my - drag[1][1]) >= 8)
+        if held and moving and me.inv.get(held, 0) > 0:     # the item you're moving follows the cursor
+            arcade.draw_texture_rect(art.icon(held), arcade.XYWH(mx + 14, my - 14, 36, 36))
         if self.use_pad:
             self.draw_pad_cursor()
 
-    def click_inventory(self, x, y, button):
+    def click_inventory(self, x, y, button, modifiers=0):
         me = self.me
+        for i, (l, r, b, t) in self.inv_tab_rects():
+            if l < x < r and b < y < t:
+                self.set_inv_tab(i)
+                return
+        if getattr(self, "inv_held", None) and self.use_pad:      # controller: put the picked-up item down
+            if not self.inv_drop(x, y):
+                self.inv_held = None
+            return
+        for i, (l, r, b, t) in self.craft_amount_rects():
+            if l < x < r and b < y < t:
+                self.craft_amount = i
+                return
         for i, (l, r, b, t) in self.tab_rects():
             if l < x < r and b < y < t:
                 self.craft_tab = i
                 return
         for gi, rec, (l, r, b, t) in self.recipe_rows():
             if l < x < r and b < y < t:
-                self.action("craft", i=gi)
+                self.action("craft", i=gi, n=self.craft_times(modifiers))
                 return
         bar = self.craft_scrollbar()
         if bar:                      # click the scrollbar track: page up / down
@@ -680,13 +981,37 @@ class UI:
             if l - 6 < x < r + 6 and b < y < t:
                 self.scroll_crafting(-self.CRAFT_ROWS if y > ht else self.CRAFT_ROWS if y < hb else 0)
                 return
+        sl, sr, sb, st = self.scrap_button()
+        if sl < x < sr and sb < y < st:
+            self.scrap_mode = not getattr(self, "scrap_mode", False)
+            self.disarm_scrap()
+            return
+        rb = self.repair_button()
+        if rb and rb[0] < x < rb[1] and rb[2] < y < rb[3]:
+            self.repair_mode = not getattr(self, "repair_mode", False)
+            return
+        fixing = rb is not None and getattr(self, "repair_mode", False)
         for it, (l, r, b, t) in self.inv_slots():
             if l < x < r and b < y < t:
-                self.action("assign", item=it, s=me.selected)
+                if fixing:
+                    if durability.wears(it):
+                        self.action("fix", item=it)
+                    return
+                if button == arcade.MOUSE_BUTTON_RIGHT or getattr(self, "scrap_mode", False):
+                    self.ask_scrap_item(it)            # scrap.py: press twice to confirm
+                elif self.use_pad:               # tap A = hotbar, hold A = pick up (inv_pad_hold)
+                    self._inv_press = (it, 0.0)
+                else:                            # mouse: drag to move it, click to put it on the hotbar
+                    self.inv_held = it
+                    self.inv_drag = (it, (x, y))
+                return
+        for mode, _, (l, r, b, t) in self.equip_buttons():
+            if l < x < r and b < y < t:
+                self.action("equipset", mode=mode)
                 return
         for slot, (l, r, b, t) in self.worn_slots():
             if l < x < r and b < y < t and me.equip.get(slot):
-                self.action("unequip", slot=slot)
+                self.action("fix" if fixing else "unequip", slot=slot)
                 return
 
     # ------------------------------------------------------------------ team storage
@@ -735,7 +1060,7 @@ class UI:
                     arcade.draw_lrbt_rectangle_outline(cl, cr, cb, ct, (255, 230, 150), 2)
                     tip = (it, side)
                 arcade.draw_texture_rect(art.icon(it), arcade.XYWH((cl + cr) / 2, (cb + ct) / 2 + 3, 40, 40))
-                self.txt(f"s{side}{i}", str(src.get(it, 0)), cr - 5, cb + 4, (255, 255, 255), 11, anchor_x="right",
+                self.txt(f"scnt{side}{i}", str(src.get(it, 0)), cr - 5, cb + 4, (255, 255, 255), 11, anchor_x="right",
                          bold=True)
         self.draw_grid_bar("st_m", l + 24 + 5 * (self.SLOT + self.GAP), top, len(me.inv), 5, 5, "stm")
         self.draw_grid_bar("st_t", l + 470 + 6 * (self.SLOT + self.GAP), top, len(self.storage), 6, 5, "stt")
@@ -748,13 +1073,15 @@ class UI:
                      (255, 255, 255), 12, anchor_x="center", bold=on)
         keys = "X: change amount   A: move   B: close" if self.use_pad else \
             "Click an item to move it across.  1-4 or the buttons pick how many.  Shift-click = all.  E / ESC to close."
-        self.txt("sth", keys, l + 24, b + 70, (170, 170, 170), 10)
+        self.txt("sth", keys, l + 24, b + 70, (170, 170, 170), 10, max_w=pw - 48)
         if tip:
             it, side = tip
             verb = "Put in storage" if side == "m" else "Take out"
-            self.txt("stt", f"{ITEMS[it]['name']}  -  {verb}", l + 24, b + 36, (255, 230, 170), 13, bold=True)
+            self.txt("sttip", f"{ITEMS[it]['name']}  -  {verb}", l + 24, b + 36, (255, 230, 170), 13, bold=True,
+                     max_w=370)
         else:
-            self.txt("stt", "Pets on WORK duty bring what they gather here.", l + 24, b + 36, (150, 150, 150), 11)
+            self.txt("sttip", "Pets on WORK duty bring what they gather here.", l + 24, b + 36, (150, 150, 150), 11,
+                     max_w=370)
         if self.use_pad:
             self.draw_pad_cursor()
 
@@ -861,7 +1188,9 @@ class UI:
             name, day, night, gap = self.chosen_difficulty()
             return ["Play solo", "Host co-op game", "Join co-op game", "Local co-op (split screen)",
                     "Load saved game", f"Difficulty:  {name}  ({day}s / {night}s,  bosses wake after {gap} nights)",
-                    "Screen & graphics...", "Quit"]
+                    self.map_label(), "Screen & graphics...", "Quit"]
+        if self.menu == "map":
+            return self.map_items()        # randmap.py: Classic / Random + seed
         if self.menu == "gfx":
             onoff = lambda v: "On" if v else "Off"
             smooth = self.smooth_wanted()
@@ -914,7 +1243,9 @@ class UI:
             self.menu, self.menu_sel = self.confirm_from
             self.menu_note = savegame.save_label(self.picked_save[1]) if self.menu == "save" else ""
             return
-        back = {"diff": ("main", 5), "load": ("main", 4), "save": ("load", 0), "gfx": ("main", 6)}
+        if self.menu == "map":
+            self.map_seed_done()            # randmap.py: keep a seed that was being typed
+        back = {"diff": ("main", 5), "load": ("main", 4), "save": ("load", 0), "map": ("main", 6), "gfx": ("main", 7)}
         self.menu, self.menu_sel = back.get(self.menu, ("main", 0))
         self.menu_note = ""
 
@@ -973,9 +1304,13 @@ class UI:
                 self.menu, self.menu_note = "diff", ""
                 self.menu_sel = names.index(cur) if cur in names else len(names)
             elif i == 6:
+                self.menu, self.menu_sel, self.menu_note = "map", 0 if self.chosen_map()[0] == "classic" else 1, ""
+            elif i == 7:
                 self.menu, self.menu_sel, self.menu_note = "gfx", 0, ""
             else:
                 arcade.exit()
+        elif self.menu == "map":
+            self.map_pick(i, x)
         elif self.menu == "gfx":        # post3d.py: smooth edges (MSAA) and glow (bloom); shadows3d.py: shadows
             if i == 0:
                 self.toggle_fullscreen()
@@ -1062,8 +1397,8 @@ class UI:
         items = self.menu_items()
         many = len(items) > 6
         top = 400 if many else 360 if self.menu != "main" else 350
-        gap, half = (38, 16) if many else (46, 18)
-        hw = 300 if self.menu in ("diff", "load", "save") else 270 if self.menu == "main" else 230
+        gap, half = (34, 15) if len(items) > 8 else (38, 16) if many else (46, 18)
+        hw = 400 if self.menu == "diff" else 300 if self.menu in ("load", "save") else 280 if self.menu == "main" else 230
         if self.menu == "confirm":
             top, hw = 290, 200
         return [(it, (W / 2 - hw, W / 2 + hw, top - i * gap - half, top - i * gap + half)) for i, it in enumerate(items)]
@@ -1093,7 +1428,7 @@ class UI:
             return
         heads = {"diff": "DIFFICULTY  -  day & night length, and how long the bosses sleep",
                  "load": "LOAD A SAVED GAME", "save": "RESUME THIS GAME AS...",
-                 "confirm": "DELETE THIS SAVE?", "gfx": "SCREEN & GRAPHICS"}
+                 "confirm": "DELETE THIS SAVE?", "gfx": "SCREEN & GRAPHICS", "map": "MAP  -  for new games"}
         if self.menu == "confirm":
             self.txt("conf0", "DELETE THIS SAVE?", W / 2, 440, (255, 140, 120), 24, anchor_x="center", bold=True)
             self.txt("conf1", self.menu_note, W / 2, 400, (255, 255, 255), 15, anchor_x="center", bold=True)
@@ -1101,7 +1436,8 @@ class UI:
                      W / 2, 370, (255, 170, 150), 13, anchor_x="center")
         elif self.menu in heads:
             top = self.menu_rows()[0][1][3]
-            self.txt("mhead", heads[self.menu], W / 2, top + 16, (255, 230, 170), 16, anchor_x="center", bold=True)
+            self.txt("mhead", heads[self.menu], W / 2, top + 16, (255, 230, 170), 16, anchor_x="center", bold=True,
+                     max_w=W - 80)
         for i, (label, (l, r, b, t)) in enumerate(self.menu_rows()):
             sel = i == self.menu_sel
             arcade.draw_lrbt_rectangle_filled(l, r, b, t, (255, 214, 140, 60) if sel else (14, 18, 22, 170))
@@ -1109,53 +1445,59 @@ class UI:
                                                2 if sel else 1)
             caret = "_" if label.startswith("Connect") and sel and int(self.flame_t * 2) % 2 == 0 else ""
             self.txt(f"menu{self.menu}{i}", label + caret, W / 2, b + 12, (255, 255, 255), 15, anchor_x="center",
-                     bold=sel)
+                     bold=sel, max_w=r - l - 16)
         if self.menu_note and self.menu != "confirm":
-            self.txt("note", self.menu_note, W / 2, 96, (255, 200, 150), 13, anchor_x="center")
+            self.txt("note", self.menu_note, W / 2, 96, (255, 200, 150), 13, anchor_x="center", max_w=W - 60)
         pad = "Controller ready - D-pad + A to pick" if self.pad.connected else "Plug in a controller any time"
         self.txt("t5", f"Playing as {self.my_name}     |     {pad}", W / 2, 70, (200, 200, 200), 12,
                  anchor_x="center")
         if self.menu == "join":
             self.txt("t6", "Type an IP with the keyboard, ENTER to connect, ESC to go back", W / 2, 46,
-                     (160, 160, 160), 11, anchor_x="center")
+                     (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
         elif self.menu == "diff":
             lo_d, hi_d = CUSTOM_DAY_LIMITS
             lo_n, hi_n = CUSTOM_NIGHT_LIMITS
             lo_g, hi_g = BOSS_GAP_LIMITS
-            self.txt("t6", f"LEFT / RIGHT or click the arrows (SHIFT = 30s).   Day {lo_d}-{hi_d}s,  night {lo_n}-{hi_n}s,  "
-                     f"bosses wake by themselves after {lo_g}-{hi_g} nights.   Saved with each game.", W / 2, 46,
-                     (160, 160, 160), 11, anchor_x="center")
-            self.txt("t7", "Bosses sleep in their lairs until you wake them at the altar.  If nobody wakes or beats one "
-                     "for that long, the next one wakes by itself and comes for you.", W / 2, 28, (160, 160, 160), 11,
-                     anchor_x="center")
+            self.txt("t6", f"LEFT / RIGHT or the arrows (SHIFT = 30s).   Day {lo_d}-{hi_d}s,  night {lo_n}-{hi_n}s,  "
+                     f"bosses {lo_g}-{hi_g} nights.", W / 2, 46,
+                     (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
+            self.txt("t7", "Bosses sleep until woken at their altar - leave them too long and one comes for you.",
+                     W / 2, 28, (160, 160, 160), 11,
+                     anchor_x="center", max_w=W - 260)
         elif self.menu == "load":
             delete = "X" if self.use_pad else "DELETE"
             self.txt("t6", f"Pick a save to play it.   {delete}: delete the highlighted save.   ESC = back",
-                     W / 2, 46, (160, 160, 160), 11, anchor_x="center")
+                     W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
         elif self.menu == "save":
             self.txt("t6", "Games save every morning, when you leave, and with S on the pause screen.   ESC = back",
-                     W / 2, 46, (160, 160, 160), 11, anchor_x="center")
+                     W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
+        elif self.menu == "map":
+            arrows = "D-pad LEFT / RIGHT" if self.use_pad else "LEFT / RIGHT or type a number"
+            self.txt("t6", f"Seed: {arrows}.   The same seed always makes the same map - share it with friends.",
+                     W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
+            self.txt("t7", "Random maps keep every biome, boss and place: easy regions near the start, hard ones "
+                     "further out.", W / 2, 28, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
         elif self.menu == "gfx":
             self.txt("t6", "Smooth edges: no jagged edges (restart to change).   Glow: fires, crystals and eyes "
-                     "shine at night.", W / 2, 46, (160, 160, 160), 11, anchor_x="center")
+                     "shine at night.", W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
             self.txt("t7", "Sun shadows: trees, walls and creatures cast real shadows by day.   Turn things off "
-                     "(or shadows to Low) if the game is slow.", W / 2, 28, (160, 160, 160), 11, anchor_x="center")
+                     "(or shadows to Low) if the game is slow.", W / 2, 28, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
         elif self.menu == "confirm":
-            self.txt("t6", "ESC / B = keep it", W / 2, 46, (160, 160, 160), 11, anchor_x="center")
+            self.txt("t6", "ESC / B = keep it", W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
         else:
             self.txt("t6", "Tame animals  -  craft armor  -  explore the caves  -  find the bosses' lairs and wake them",
-                     W / 2, 46, (160, 160, 160), 11, anchor_x="center")
+                     W / 2, 46, (160, 160, 160), 11, anchor_x="center", max_w=W - 260)
 
     def draw_help(self, overlay):
         if overlay:
-            arcade.draw_lrbt_rectangle_filled(0, W, 0, H, (0, 0, 0, 180))
+            arcade.draw_lrbt_rectangle_filled(0, W, 0, H, (0, 0, 0, 215))
             self.txt("ph", "PAUSED" if not self.net else "HELP  (the game keeps going in co-op!)", W / 2, H - 70,
                      (255, 214, 140), 28, anchor_x="center", bold=True)
             if self.net == "client":
                 bottom = "ESC / MENU to resume       Q / VIEW: leave to title  (the host saves the game)"
             else:
                 bottom = "ESC / MENU to resume       S / X: save game       Q / VIEW: save & leave to title"
-            self.txt("ph2", bottom, W / 2, 40, (230, 230, 230), 13, anchor_x="center")
+            self.txt("ph2", bottom, W / 2, 40, (230, 230, 230), 13, anchor_x="center", max_w=W - 40)
             fs = "leave fullscreen" if self.fullscreen else "go fullscreen"
             self.txt("ph3", f"F11 (Mac: Cmd+F): {fs}", W / 2, 20, (180, 180, 180), 11, anchor_x="center")
         lines = [
@@ -1163,25 +1505,34 @@ class UI:
             ("Left-click  |  A / RT", "attack, chop, mine, hunt"),
             ("Right-click  |  LT", "build / eat / tame (hold the animal's food)"),
             ("1-8, wheel  |  LB / RB", "choose hotbar item"),
+            ("H  |  View (hold: wheel)", "next hotbar - make & rename them in the Pets menu"),
             ("TAB  |  Y", "backpack, crafting & armor"),
-            ("E  |  B", "open storage, search a place, use cave entrance, drink, wake a boss at its lair"),
+            ("Z / X / C  |  A on the buttons", "equip best / strongest / warmest clothes"),
+            ("[ ]  |  L-stick click", "backpack tabs (drag / hold A to move items)"),
+            ("R  |  Repair mode + A", "repair worn gear at an Anvil (backpack)"),
+            ("E  |  B", "storage, search, caves, drink, wake a boss"),
             ("Q  |  B", "quick eat / drink"), ("P  |  D-pad up", "Pets menu: names, orders, pet armor"),
             ("F  |  D-pad down", "quick order for all pets: follow / work / stay"),
             ("SHIFT + move  |  click L-stick", "sprint (uses energy - walking is free)"),
             ("SHIFT standing  |  hold X", "rest (heals in a hut or by a fire)"),
         ]
-        top = H - 120
-        self.panel(W / 2 - 330, W / 2 + 330, top - len(lines) * 28 - 16, top + 14, 160)
-        for i, (k, v) in enumerate(lines):
-            y = top - 12 - i * 28
-            self.txt(f"hk_{i}", k, W / 2 - 40, y, (255, 214, 140), 13, anchor_x="right", bold=True)
-            self.txt(f"hv_{i}", v, W / 2 - 20, y, (230, 230, 230), 13)
         tips = ["Die and your backpack drops where you fell - get it back before the next dawn (or lose it).",
                 "Nights are cold: stay by fire, in a hut, or wear warm clothes (fur cloak!).",
                 "Workbench -> leather, armor, iron gear.  Furnace -> iron ingots.  Caves -> iron, coal, crystal."]
+        # the controls list fills the room between the title and the tips; the pause screen's stats panel
+        # (progress.py) sits below the tips, above the resume / save line
+        top = H - 104
+        floor = (214 if overlay else 70) + len(tips) * 18        # bottom of the controls panel
+        pitch = max(16, min(28, (top - floor - 18) / len(lines)))
+        size = 13 if pitch >= 24 else 12 if pitch >= 20 else 11
+        self.panel(W / 2 - 340, W / 2 + 340, top - len(lines) * pitch - 12, top + 8, 160)
+        for i, (k, v) in enumerate(lines):
+            y = top - 14 - i * pitch
+            self.txt(f"hk_{i}", k, W / 2 - 40, y, (255, 214, 140), size, anchor_x="right", bold=True, max_w=290)
+            self.txt(f"hv_{i}", v, W / 2 - 20, y, (230, 230, 230), size, max_w=350)
+        tip_top = top - len(lines) * pitch - 32
         for i, tline in enumerate(tips):
-            self.txt(f"tip_{i}", tline, W / 2, top - len(lines) * 28 - 40 - i * 20, (180, 200, 180), 11,
-                     anchor_x="center")
+            self.txt(f"tip_{i}", tline, W / 2, tip_top - i * 18, (180, 200, 180), 11, anchor_x="center", max_w=W - 60)
 
     def draw_dead(self):
         me = self.me

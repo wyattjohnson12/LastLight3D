@@ -122,7 +122,10 @@ class Options:
 
     @staticmethod
     def difficulty_label(name, day, night):
-        return f"{name}  -  {day}s day / {night}s night"
+        e = DIFFICULTY_EFFECTS.get(name, DIFFICULTY_EFFECTS[DEFAULT_DIFFICULTY])
+        recipes = "find recipes" if e["find"] else "all recipes"
+        return (f"{name}  -  {day}s day / {night}s night  -  enemies x{e['enemy']:g}, gear wear x{e['wear']:g}, "
+                f"{recipes}")
 
     def clock_rate(self):
         """How fast the clock runs right now (1.0 = the original 180-second day)."""

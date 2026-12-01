@@ -96,6 +96,26 @@ in the order they rejoin). Saves live in the `saves/` folder.
 To delete a save: in **Load saved game**, highlight it and press **DELETE** (or **X** on a
 controller), or pick it and choose **Delete this save**. You'll be asked to confirm first.
 
+### Activity log (stays on your computer)
+
+Each world also keeps a log of what happens in it, right next to its save:
+`saves/game-<date>.log.jsonl`. Kills (and with what), downs (and what did it), crafts, buildings,
+searched places and their loot, bosses, tamed pets, biomes you walk into, and a snapshot of every
+survivor each morning. Only the solo player or co-op host writes it, it's written every 30 seconds (not
+every frame), and it **never leaves this computer** - nothing is sent anywhere and `saves/` isn't in git.
+To read it: `python3 tools/summarize_log.py` prints a short day-by-day summary of the newest log.
+Deleting a save deletes its log too.
+
+## Map: Classic or Random
+
+On the title screen, **Map** picks the world for new games. **Classic** (the default) is the six-biome map: the
+forest in the middle ringed by the Tundra, Highlands, Ashlands, Mire and Riverlands. **Random** lays the same
+biomes out fresh: the Riverlands and the Mire in a band round the forest, the Highlands, Tundra and Ashlands
+further out, with rivers that run downhill to the edge and roads to every region and to the places to discover.
+Every boss, place and recipe is still there, and every random map is checked so you can walk everywhere from
+the start. Type a **seed** (or nudge it with LEFT / RIGHT) to get the same map again or share it with friends;
+"New random seed" rolls a fresh one. Saves and co-op remember which map you're on.
+
 ## Difficulty (day & night length, how long the bosses sleep)
 
 On the title screen, **Difficulty** sets how many real seconds the day and the night last:
@@ -208,7 +228,8 @@ sprite, shape, creature model, particle and light by the ground under it.
 
 New worlds have wide **rivers** winding through the meadow and around the forest, plus a lake. Deep water
 blocks everyone (zombies too), so cross at the shallow **fords** (stepping stones), on the road bridges, or
-build your own **Bridge** (Build tab) over the water. Rock **cliffs** make natural chokepoints. Dirt **roads**
+build your own **Bridge** (Build tab) over the water. Bridges go over ponds too (the pond stays solid except
+where a bridge deck crosses it). Rock **cliffs** make natural chokepoints. Dirt **roads**
 lead from the spawn to every region (walk 15% faster); lay **Stone Path** tiles at your base (20% faster).
 Drink from any river with E / B.
 
@@ -287,7 +308,7 @@ ringed by obsidian spires and vents. Only on new (big) maps.
   and **charred trees** that crumble into coal. The ground is warm, so you don't get cold here.
 - **Fire Beetles**: armoured, neutral bugs. Crowd one or hit it and it bites, and the bite sets you on fire.
   They drop **Beetle Shell** and **Embers**.
-- New crafts: **Fire Pots** from sulfur (1 sulfur + 1 ember + 1 stone = 3 pots, made anywhere),
+- New crafts: **Fire Pots** from sulfur (1 sulfur + 1 ember + 1 stone + 1 fiber = 1 pot, made anywhere),
   **Ember Crown** (workbench: 3 obsidian, 1 Ember Heart, 4 embers, 2 iron ingots) and **Obsidian Plate**
   (workbench: 6 obsidian, 1 Ember Heart, 4 beetle shells, 3 iron ingots). The Colossus drops 2 Ember Hearts.
 
@@ -370,6 +391,9 @@ Three buildings in the **Build** tab help you hold your base:
 - **Arrow Turret** (workbench: 8 wood, 6 stone, 2 iron ore) - shoots the nearest zombie or boss within
   about 10 tiles all by itself (4 damage). Every shot uses one **Arrow from Team Storage**, so build a
   Storage Bin and keep it stocked. Zombies attack it (150 health) - fix it with the Repair Hammer.
+- **Turning and joining walls / bridges**: hold a wall or bridge and press **R** (SHIFT+R back, controller
+  D-pad left/right) to turn it in 15° steps. Aim near the end of a piece you already built and the next piece
+  snaps onto that end, pointing the way you've turned it - keep the turn for a straight line, change it for a bend.
 - **Gate** (5 wood, 2 fiber) - put it in your wall: you and your pets walk straight through, zombies
   can't and have to break it down (70 health).
 - **Lantern** (3 wood, 2 stone, 2 fiber) - zombies near it move at half speed, and it lights up the
@@ -381,7 +405,7 @@ Holding a turret or lantern shows how far it reaches before you place it. The co
 ## Useful gear for boss fights
 
 - **Hunting Bow** (workbench) + **Arrows** - shoot from a safe distance.
-- **Fire Pot** (made at a campfire) - throw it with right-click: fire damage to everything it lands on.
+- **Fire Pot** (made at a campfire) - throw it with right-click: fire damage to everything it lands on (bosses take about 60%).
 - **Bear Trap** (workbench) - holds a zombie for 3s, or a boss for 2s. Re-arms itself.
 - **Honey Salve** - +45 health, +20 energy.
 - **Spike Traps** wear out, and they hurt *you* if you stand on them - put them in the zombies' path.

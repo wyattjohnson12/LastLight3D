@@ -9,8 +9,10 @@ Plug the controller in (USB or Bluetooth) any time - it's picked up automaticall
     LT ................ place building / use item
     X (hold) .......... rest
     B ................. drink at a pond, otherwise quick eat/drink
-    Y / View .......... backpack & crafting
+    Y ................. backpack & crafting
     LB / RB, D-pad L/R  change hotbar slot
+    View .............. next hotbar (hold: a wheel to pick one with the right stick)
+    D-pad up .......... Pets / Defenses / Hotbars menu      D-pad down ... quick pet order
     Menu (Start) ...... pause / help
 
 Uses pyglet's controller support first and falls back to pygame (SDL) if pyglet can't

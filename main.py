@@ -32,9 +32,13 @@ import art_defenses
 import art_extra
 import art_gear
 import backpack
+import buildline  # walls and bridges: turn a piece (R), chain the next ones onto its ends
+import buildfx  # building feel: placement footprint, why-not messages, the build-up animation
 import defenses
+import durability  # gear wears out; the Anvil repairs it; what each difficulty changes
 import explore  # places to discover, their loot and the recipes you find there
 import firstperson
+import gamelog  # local activity log next to each save (never leaves this computer)
 import intro
 import local_coop
 import net
@@ -43,8 +47,13 @@ import post3d
 import pets
 import petpath
 import progress
+import quickeat
 import repair
 import savegame
+import scrap
+import hotbars
+import journal  # the Survivor Journal: what the team got & learned at each place (J)
+import randmap  # the title screen's Map: Random option (worldgen 3)
 import ui
 import venom
 import view3d
@@ -103,9 +112,14 @@ class Survivor:
         self.layer = "over"
         self.health = self.hunger = self.thirst = self.energy = self.warmth = float(STAT_MAX)
         self.inv = dict(STARTING_ITEMS)
-        self.hotbar = [None] * HOTBAR_SLOTS
+        self.hotbars = hotbars.defaults()     # hotbars.py: every bar; self.hotbar is the one in use
+        self.hb_active = hotbars.DEFAULT_ACTIVE
+        self.inv_order = []       # my own backpack order (invorder.py; saved, never synced)
+        self.inv_tab = 0          # backpack filter tab (always opens on All)
         self.equip = {s: None for s in ARMOR_SLOTS}
+        self.wear = {}            # durability.py: points left on the top unit of a gear stack / worn piece
         self.selected = 0
+        self.build_rot = 0.0        # buildline.py: which way a wall / bridge piece points (degrees)
         self.move = (0.0, 0.0)
         self.face = 0.0
         self.attacking = False
@@ -131,6 +145,16 @@ class Survivor:
         for k in self.inv:
             if ITEMS[k]["kind"] not in ("material", "armor") and k not in self.hotbar:
                 self.hotbar[self.hotbar.index(None)] = k
+        hotbars.fill_from(self.hotbars, self.inv)
+
+    @property
+    def hotbar(self):
+        """The slots of the hotbar in use (hotbars.py keeps the others)."""
+        return self.hotbars[self.hb_active]["slots"]
+
+    @hotbar.setter
+    def hotbar(self, slots):
+        self.hotbars[self.hb_active]["slots"] = slots
 
     @property
     def pos(self):
@@ -151,9 +175,11 @@ class Survivor:
 
 
 # =========================================================================== game
-class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coop.LocalCoop, view3d.View3D, post3d.Post3D, options.Options, savegame.SaveGame, pets.Pets, repair.Repair,
-                backpack.Backpacks,
-                progress.Progress, weather.Weather, defenses.Defenses, swamp.Swamp, ui.UI, arcade.Window):
+class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coop.LocalCoop, view3d.View3D, post3d.Post3D, options.Options, savegame.SaveGame, pets.Pets, hotbars.Hotbars, repair.Repair, scrap.Scrap,
+                journal.Journal,
+                backpack.Backpacks, durability.Durability,
+                progress.Progress, weather.Weather, defenses.Defenses, swamp.Swamp, randmap.RandomMaps, ui.UI,
+                arcade.Window):
     def __init__(self):
         # "Smooth edges" (MSAA, options in post3d.py): arcade asks for 4 samples and quietly skips them if the
         # driver has none. Some drivers say yes and then fail to make the window - then try again without.
@@ -257,6 +283,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         self.boss_day = BOSS_WAKE_NIGHTS   # the night a boss wakes by itself if nobody wakes one (lairs.py)
         self.boss_hp = None        # the wounds of the boss that's out / ran home (each lair keeps its own)
         self.storage = {}
+        self.seats = {}            # defenses.py: who is manning which Gatling Turret {player id: sid}
+        self.auto_arrows = False   # defenses.py: auto-craft arrows from storage (Defenses tab)
         self.nodes_ver = self.struct_ver = self.storage_ver = 0
         self.sent_nodes_ver = self.sent_struct_ver = self.sent_storage_ver = -1
         self.events_all = []
@@ -268,6 +296,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         self.ui_open = None        # None | "inv" | "storage"
         self.craft_tab = 0
         self.move_amount = 0       # index into ui.AMOUNTS for storage transfers
+        self.craft_amount = 0      # index into ui.AMOUNTS for crafting (1, 5, 10, Max)
         self.paused = False
         self.clock = START_PHASE * DAY_CYCLE_SECONDS
         self.day = 1
@@ -276,6 +305,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         self.particles = []
         self.popups = []
         self.message, self.message_t = "Day 1. Gather wood and stone before dark.", 6.0
+        self.message_loot = None   # (message, [[item, n], ...]): icons shown while that message is up
         self.regrow = []
         self.cam_pos = list(self.centre)
         self.camera.position = self.centre
@@ -431,12 +461,15 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             if self.use_pad:
                 self.pad.rumble(min(1, mag / 14), dur)
 
-    def say(self, msg, t=4.0, to=None):
-        if self._emit(["say", msg, t], to):
+    def say(self, msg, t=4.0, to=None, loot=None):
+        """loot: [[item, n], ...] shown as icons with counts above the message (search results)."""
+        loot = [[i, n] for i, n in loot] if loot else None
+        if self._emit(["say", msg, t] + ([loot] if loot else []), to):
             if self.local:
-                self.local_say(msg, t, to)
+                self.local_say(msg, t, to, loot)
             else:
                 self.message, self.message_t = msg, t
+                self.message_loot = (msg, loot)
 
     def rumble(self, s=0.6, d=0.15, to=None):
         if self._emit(["rum", s, d], to):
@@ -459,6 +492,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self._shake(*ev[1:])
         elif k == "say":
             self.message, self.message_t = ev[1], ev[2]
+            self.message_loot = (ev[1], ev[3] if len(ev) > 3 else None)
         elif k == "rum":
             if self.use_pad:
                 self.pad.rumble(ev[1], ev[2])
@@ -529,7 +563,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
 
     # ------------------------------------------------------------------ inventory & storage
     def _hotbar_add(self, p, item, force=False):
-        if ITEMS[item]["kind"] in ("material", "armor", "petarmor") or item in p.hotbar:
+        if ITEMS[item]["kind"] in ("material", "armor", "petarmor"):
+            return
+        hotbars.autofill(p.hotbars, item)        # Consumables / Weapons fill themselves
+        if item in p.hotbar or (p.hotbars[p.hb_active]["auto"] and not force):
             return
         for i, s in enumerate(p.hotbar):
             if s is None:
@@ -561,6 +598,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
     def give(self, p, item, n=1, at=None):
         if n <= 0:
             return
+        if p.inv.get(item, 0) <= 0:
+            p.wear.pop(item, None)          # a fresh stack starts in perfect shape (durability.py)
         p.inv[item] = p.inv.get(item, 0) + n
         self._hotbar_add(p, item)
         if at:
@@ -573,8 +612,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         p.inv[item] = have - n
         if p.inv[item] <= 0:
             del p.inv[item]
-            if item in p.hotbar:
-                p.hotbar[p.hotbar.index(item)] = None
+            p.wear.pop(item, None)
+            hotbars.forget(p.hotbars, item)      # it leaves every hotbar
         return True
 
     def store_add(self, item, n):
@@ -625,21 +664,52 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
 
     def equip(self, p, item):
         info = ITEMS.get(item, {})
-        if info.get("kind") != "armor" or not self.take(p, item):
+        if info.get("kind") != "armor" or not self.put_on(p, info["slot"], item):     # durability.py
             return
-        slot = info["slot"]
-        old = p.equip[slot]
-        p.equip[slot] = item
-        if old:
-            self.give(p, old)
         self.play("craft", 0.2, to=p)
         self.say(f"Wearing {info['name']}  (armor {p.gear('armor')}, warmth {p.gear('warmth')})", 2.5, to=p)
 
+    EQUIP_MODES = ("best", "strong", "warm")
+
+    def gear_is_cold(self, p):
+        """Equip Best weights warmth here: the tundra, underground, or any winter day."""
+        return p.layer != "over" or self.biome_at(p.pos, p.layer) == "tundra" or self.season == "winter"
+
+    def gear_score(self, item, mode, cold):
+        info = ITEMS[item]
+        a, w = info.get("armor", 0), info.get("warmth", 0)
+        if mode == "strong":
+            return (a, w)
+        if mode == "warm":
+            return (w, a)
+        return (w * 2 + a, w) if cold else (a * 2 + w, a)
+
+    def equip_set(self, p, mode):
+        """Equip Best / Strongest / Warmest: for each slot, wear the top piece from what you have."""
+        if mode not in self.EQUIP_MODES:
+            return
+        cold = self.gear_is_cold(p)
+        changed = []
+        for slot in ARMOR_SLOTS:
+            worn = p.equip.get(slot)
+            pick = worn
+            for it in p.inv:
+                info = ITEMS.get(it, {})
+                if info.get("kind") == "armor" and info.get("slot") == slot and p.inv.get(it, 0) > 0:
+                    if pick is None or self.gear_score(it, mode, cold) > self.gear_score(pick, mode, cold):
+                        pick = it
+            if pick and pick != worn and self.put_on(p, slot, pick):
+                changed.append(ITEMS[pick]["name"])
+        what = {"best": "Best for the cold" if cold else "Best for fighting", "strong": "Strongest",
+                "warm": "Warmest"}[mode]
+        if changed:
+            self.play("craft", 0.2, to=p)
+            self.say(f"{what}: {', '.join(changed)}  (armor {p.gear('armor')}, warmth {p.gear('warmth')})", 3, to=p)
+        else:
+            self.say(f"{what}: you're already wearing it.", 2, to=p)
+
     def unequip(self, p, slot):
-        item = p.equip.get(slot)
-        if item:
-            p.equip[slot] = None
-            self.give(p, item)
+        self.take_off(p, slot)          # durability.py: keeps its wear
 
     # ------------------------------------------------------------------ crafting
     def station_ok(self, p, at):
@@ -661,19 +731,30 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         s = self.near_storage(p, 220)
         return all(self.have(p, k, s) >= v for k, v in rec["cost"].items())
 
-    def craft(self, p, idx):
+    def craft(self, p, idx, times=1):
+        """Craft a recipe up to `times` times (CRAFT_MAX = as many as the materials allow); stops when they run out."""
         if not 0 <= idx < len(RECIPES):
             return
         rec = RECIPES[idx]
-        if not self.can_craft(p, rec):
-            self.play("error", 0.25, to=p)
-            if not explore.known(self, rec):
-                self.say("You don't know how to make that yet - find it out in the world.", 2.5, to=p)
-            elif not self.station_ok(p, rec["at"]):
-                self.say(f"Stand next to a {STATIONS.get(rec['at'], rec['at'])} to make that.", 2, to=p)
-            else:
-                self.say("Not enough materials.", 2, to=p)
+        made = 0
+        while made < max(1, min(times, CRAFT_MAX)) and self.can_craft(p, rec):
+            self._craft_once(p, rec)
+            made += 1
+        if made:
+            self.play("craft", 0.3, to=p)
+            extra = "  (click it in the backpack to wear it)" if ITEMS[rec["item"]]["kind"] == "armor" else ""
+            many = f" x{made * rec['n']}" if made * rec["n"] > 1 else ""
+            self.say(f"Crafted {ITEMS[rec['item']]['name']}{many}!{extra}", 2.5, to=p)
             return
+        self.play("error", 0.25, to=p)
+        if not explore.known(self, rec):
+            self.say("You don't know how to make that yet - find it out in the world.", 2.5, to=p)
+        elif not self.station_ok(p, rec["at"]):
+            self.say(f"Stand next to a {STATIONS.get(rec['at'], rec['at'])} to make that.", 2, to=p)
+        else:
+            self.say("Not enough materials.", 2, to=p)
+
+    def _craft_once(self, p, rec):
         use_store = self.near_storage(p, 220)
         for k, v in rec["cost"].items():
             from_inv = min(v, p.inv.get(k, 0))
@@ -683,10 +764,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.store_take(k, v - from_inv)
         self.give(p, rec["item"], rec["n"])
         self.stat(p, "crafted")
+        self.glog("craft", who=p.name, item=rec["item"], n=rec["n"])
         self._hotbar_add(p, rec["item"], force=True)
-        self.play("craft", 0.3, to=p)
-        extra = "  (click it in the backpack to wear it)" if ITEMS[rec["item"]]["kind"] == "armor" else ""
-        self.say(f"Crafted {ITEMS[rec['item']]['name']}!{extra}", 2.5, to=p)
 
     # ------------------------------------------------------------------ eating & interacting
     def consume(self, p, item):
@@ -709,23 +788,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self.say("Raw meat... you should cook that at a campfire.", 2, to=p)
 
     def quick_use(self, p):
-        needs = []
-        if p.thirst < 80 and "water" in p.inv:
-            needs.append((p.thirst, "water"))
-        if p.hunger < 85:
-            for f in ("cooked_meat", "stew", "berries"):
-                if f in p.inv:
-                    needs.append((p.hunger, f))
-                    break
-        if p.health < 60:
-            for f in ("bandage", "medkit"):
-                if f in p.inv:
-                    needs.append((p.health - 10, f))
-                    break
-        if p.energy < 40 and "honey" in p.inv:
-            needs.append((p.energy, "honey"))
-        if needs:
-            self.consume(p, min(needs)[1])
+        stats = {"hunger": p.hunger, "thirst": p.thirst, "health": p.health, "energy": p.energy}
+        item = quickeat.pick(stats, p.inv, ITEMS, STAT_MAX)    # the best fit from the whole backpack
+        if item:
+            self.consume(p, item)
         else:
             self.say("Nothing useful to eat or drink right now.", 1.5, to=p)
 
@@ -772,6 +838,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
     def interact(self, p):
         """E / B: pick up your backpack, use a cave entrance, a boss's altar, search a place or drink - whichever
         is at hand (storage opens on your own screen)."""
+        if self.gatling_interact(p):                # defenses.py: climb on / off a Gatling Turret
+            return
         if self.pickup_pack(p, backpack.REACH):     # backpack.py
             return
         if self.near_exit(p):
@@ -817,6 +885,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             a.owner, a.mode, a.hp, a.aggro = p.id, "follow", a.max_hp, None
             a.name = self.random_pet_name(p)
             self.on_tamed(p)
+            self.glog("tamed", who=p.name, what=a.kind)
             self.burst(a.center_x, a.center_y, (255, 120, 160), 14, 90, 3, 0.9)
             self.play("tame", 0.35, to=p)
             self.say(f"You tamed a {a.kind} - meet {a.name}!  {a.info['desc']}  "
@@ -831,21 +900,53 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if not item or ITEMS[item]["kind"] != "build" or not p.alive:
             return None
         L = self.layers[p.layer]
-        mx, my = target
         g = GRID
+        # aiming past your reach pulls the spot back in, so the preview stays on a spot you can use
+        mx, my = buildfx.reach_clamp(p.pos[0], p.pos[1], target[0], target[1], BUILD_REACH - g * 0.75)
         x, y = math.floor(mx / g + 0.5) * g, math.floor(my / g + 0.5) * g
         if item == "hut":
             x, y = x + g / 2, y + g / 2
         ghost = arcade.Sprite(art.icon(item), center_x=x, center_y=y)
-        ok = dist((x, y), p.pos) < 190 and 40 < x < L.size - 40 and 40 < y < L.size - 40
-        if ok:
-            ok = not arcade.check_for_collision_with_lists(ghost, [L.solid, L.huts, L.zombies, L.traps, L.exits]
-                                                            + self.defense_blockers(L))
-            if ok and item != "hut" and item not in TRAP_KINDS and item not in defenses.WALK_THROUGH:
-                ok = not arcade.check_for_collision_with_list(ghost, self.player_list)
-            if ok:
-                ok = self.biome_build_ok(item, x, y, p.layer)     # biomes.py: no campfires in rivers...
-        return item, ghost, ok
+        ghost.kind = item
+        parent = None           # buildline.py: the wall / bridge piece this one chains onto
+        if buildline.rotates(item):
+            rot = getattr(p, "build_rot", 0.0)
+            ghost.angle = -rot
+            sn = buildline.snap(L, item, mx, my, rot, ghost.width)
+            if sn:
+                x, y, parent = sn
+                ghost.position = (x, y)
+        why = None              # why you can't build there (shown when you try, and in the hint line)
+        if dist((x, y), p.pos) >= BUILD_REACH:
+            why = "Too far away - move closer."
+        elif not (40 < x < L.size - 40 and 40 < y < L.size - 40):
+            why = "Too close to the edge of the world."
+        elif item in defenses.FLOOR_BUILDS:     # a floor goes under anything - just not on another floor
+            if arcade.check_for_collision_with_list(ghost, L.exits):
+                why = "Blocked by a cave exit."
+            elif any(s.kind in defenses.FLOOR_BUILDS and abs(s.center_x - x) < g / 2
+                     and abs(s.center_y - y) < g / 2 for s in L.builds):
+                why = "There's already a path here."
+        else:
+            hit = arcade.check_for_collision_with_lists(ghost, [L.solid, L.huts, L.zombies, L.traps, L.exits]
+                                                        + self.defense_blockers(L))
+            hit = buildline.blockers_except(hit, parent)
+            if item == "bridge":            # buildline.py: a bridge goes over a pond
+                hit = [h for h in hit if h not in L.ponds]
+            if hit:
+                why = f"Blocked by {buildfx.thing_name(self, L, hit[0])}."
+            elif (item != "hut" and item not in TRAP_KINDS and item not in defenses.WALK_THROUGH
+                  and arcade.check_for_collision_with_list(ghost, self.player_list)):
+                why = "Someone is standing there."
+        if why is None and item == "bridge":      # buildline.py: over a river, lake or pond
+            if not buildline.bridge_spot_ok(self, ghost, p.layer):
+                why = "A bridge needs water under it (a river, lake or pond)."
+            elif buildline.bridge_overlaps(self, ghost, p.layer, parent):
+                why = "There's already a bridge here."
+        if why is None and not self.biome_build_ok(item, x, y, p.layer):     # biomes.py: no campfires in rivers...
+            why = "The ground here won't take it."
+        ghost.why = why
+        return item, ghost, why is None
 
     def place(self, p, target):
         pl = self.placement(p, target)
@@ -854,12 +955,12 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         item, ghost, ok = pl
         if not ok:
             self.play("error", 0.2, to=p)
-            self.say("Can't build there.", 1.2, to=p)
+            self.say(f"Can't build there: {ghost.why or 'something is in the way.'}", 1.8, to=p)
             return True
         self.take(p, item)
-        s = self.add_structure(item, ghost.center_x, ghost.center_y, layer=p.layer)
+        s = self.add_structure(item, ghost.center_x, ghost.center_y, layer=p.layer, angle=ghost.angle)
         self.on_built(p, item)
-        self.burst(s.center_x, s.center_y, (200, 170, 120), 10, 90, layer=p.layer)
+        buildfx.start(self, s)          # buildfx.py: it grows up out of the ground, with a puff of dust
         self.play("place", 0.25, at=s.position, layer=p.layer)
         if item == "storage":
             self.say("Storage Bin built! Press E (or B) next to it to open TEAM STORAGE.", 4, to=p)
@@ -867,12 +968,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self.say("Workbench built! Stand near it and open the backpack for advanced crafting.", 4, to=p)
         return True
 
-    def add_structure(self, kind, x, y, sid=None, layer="over"):
+    def add_structure(self, kind, x, y, sid=None, layer="over", angle=0.0):
         if sid is None:
             sid = self.next_sid
             self.next_sid += 1
         L = self.layers[layer]
         s = Structure(kind, x, y, sid, layer)
+        if angle and buildline.rotates(kind):       # buildline.py: a turned wall / bridge piece
+            s.angle = angle
         self.structs[sid] = s
         if kind == "hut":
             L.huts.append(s)
@@ -890,6 +993,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             L.flames.append(f)
             L.glows.append(g)
             s.extras = [f, g]
+        if kind == "bridge":
+            buildline.sync_ponds(self, layer)      # buildline.py: a bridged pond lets you walk the deck
         self.struct_ver += 1
         return s
 
@@ -901,6 +1006,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 p.in_hut = None
         self.structs.pop(s.sid, None)
         s.remove_from_sprite_lists()
+        if s.kind.endswith("_wall"):     # defenses.py: gates beside it may now run the other way
+            self.orient_gates(s, self.layers[s.layer])
+        if s.kind == "bridge":
+            buildline.sync_ponds(self, s.layer)    # buildline.py: no bridge left -> the pond is solid again
         self.struct_ver += 1
 
     def damage_structure(self, s, amount):
@@ -913,6 +1022,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if s.hp <= 0:
             self.burst(s.center_x, s.center_y, (130, 100, 70), 20, 160, 4, layer=s.layer)
             self.say(f"A {ITEMS[s.kind]['name']} was destroyed!", 2.5)
+            self.glog("destroyed", item=s.kind)
             self.remove_structure(s)
 
     def set_fire(self, s, lit):
@@ -957,7 +1067,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         self._emit(["shake", n.idx], None)
         got = {}
         if n.kind == "bush":
-            got = {"berries": 3, "fiber": 2}
+            got = {"berries": BUSH_BERRIES, "fiber": BUSH_FIBER}
             self.set_node_state(n, "empty")
             n.timer = NODES["bush"]["regrow"]
             self.burst(n.center_x, n.center_y, (80, 150, 60), 8, 100, layer=n.layer)
@@ -1006,11 +1116,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         px, py = p.pos
         fx, fy = math.cos(p.face), math.sin(p.face)
         if w.get("ranged"):
-            self.shoot(p, w)
+            if self.shoot(p, w):
+                self.wear_tool(p, item)            # durability.py: every swing that does something wears it
             return
         if w.get("repair") and self.repair(p):     # repair.py: hammer aimed at a building
+            self.wear_tool(p, item)
             return
         if self.biome_swing(p, item, w):           # biomes.py: fishing rods, hoes, picking crops...
+            self.wear_tool(p, item)
             return
         allround = bool(w.get("quake"))
 
@@ -1032,12 +1145,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.shake(5, 0.2, p.layer)
             self.play("hit", 0.35, at=p.pos)
             self.rumble(0.35, 0.08, to=p)
+            self.wear_tool(p, item)
             return
         beasts = [a for a in L.animals if not a.pet and in_front(a.position, w["reach"] + 18)]
         if beasts:
             a = min(beasts, key=lambda a: dist(a.position, (px, py)))
             self.hit_animal(a, w["damage"], p, fx, fy)
             self.play("hit", 0.3, at=p.pos)
+            self.wear_tool(p, item)
             return
 
         nodes = [n for lst in L.node_lists() for n in lst
@@ -1054,9 +1169,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             return
         mult = w.get("harvest", {}).get(n.kind, 1) if item else 1
         got = self.harvest(n, mult)
+        self.wear_tool(p, item)
         self.stat(p, "gathered", sum(got.values()))
-        for k, v in got.items():
-            self.give(p, k, v, n.position if k == NODES[n.kind]["gives"] else None)
+        for i, (k, v) in enumerate(got.items()):     # one popup per item, stacked, so fiber shows too
+            self.give(p, k, v, (n.position[0], n.position[1] + 18 * i))
         if "honey" in got:
             self.anger_bees(n.position, p)
 
@@ -1066,12 +1182,13 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             p.attack_cd = 0.6
             self.say("Out of arrows! Craft more in the Supplies tab (wood, stone, fiber).", 2, to=p)
             self.play("error", 0.2, to=p)
-            return
+            return False
         fx, fy = math.cos(p.face), math.sin(p.face)
         x, y = p.pos[0] + fx * 26, p.pos[1] + fy * 26
         self.shots.append(Shot("arrow", x, y, fx * ARROW_SPEED, fy * ARROW_SPEED, w["reach"] / ARROW_SPEED,
                                w["damage"], p.id, p.layer))
         self.play("laser", 0.12, at=p.pos, layer=p.layer)
+        return True
 
     def throw(self, p, item, tx, ty):
         px, py = p.pos
@@ -1127,7 +1244,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.hit_enemy(z, s.dmg, by)
         for b in list(L.bosses):
             if dist(b.position, (s.x, s.y)) < r + b.radius:
-                self.hit_enemy(b, s.dmg, by)
+                self.hit_enemy(b, round(s.dmg * FIRE_POT_BOSS_MULT), by)
         for a in list(L.animals):
             if not a.pet and dist(a.position, (s.x, s.y)) < r:
                 self.hit_animal(a, s.dmg, by)
@@ -1197,6 +1314,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 owner = self.players.get(a.owner)
                 lost = f" Its {ITEMS[a.armor]['name']} was lost." if a.armor else ""
                 self.say(f"{self.pet_name(a)} the {a.kind} died...{lost}", 4, to=owner)
+            self.glog("pet_died" if a.pet else "kill", who=by.name if by else None, what=a.kind,
+                      weapon=self.glog_weapon(by))
             self.amap.pop(a.aid, None)
             a.remove_from_sprite_lists()
 
@@ -1210,6 +1329,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if by:
             by.kills += 1
             self.stat(by, "zombies")
+            self.glog("kill", who=by.name, what=z.kind, weapon=self.glog_weapon(by))
             roll = random.random()
             if z.kind in biomes.ZOMBIE_DROPS:          # plug-in enemies (e.g. hollows.py)
                 biomes.ZOMBIE_DROPS[z.kind](self, by, z, roll)
@@ -1279,10 +1399,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         L.eyes.append(e)
         z.eye = e
 
-    def hurt_player(self, p, dmg):
-        """Armor soaks up part of every hit."""
+    def hurt_player(self, p, dmg, enemy=True):
+        """Armor soaks up part of every hit (and wears a little - durability.py). The difficulty scales how hard
+        enemies and hazards hit (enemy=False: your own spike traps)."""
         if not p.alive or getattr(p, "arriving", False):   # still watching their opening cutscene
             return
+        if enemy:
+            dmg *= durability.effects(self)["enemy"]
+        self.wear_armor(p, dmg)
         armor = p.gear("armor")
         p.health -= dmg / (1 + armor * 0.09)
         p.hurt = 0.35
@@ -1322,6 +1446,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self.say(f"{b.info['name']} RETURNS - {hurt}. Finish it!", 6)
         else:
             self.start_cutscene(kind, b.center_x, b.center_y, self.day)
+        self.glog("boss", how="back" if self.boss_hp is not None else "woke", what=kind, hp=int(b.hp))
         return b
 
     def start_retreat(self, b):
@@ -1412,6 +1537,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
     # ------------------------------------------------------------------ update
     def on_update(self, dt):
         dt = min(dt, 1 / 20)
+        if self.state == "playing":
+            self.glog_tick(dt)             # gamelog.py: biome changes + a write every 30 s
         self.flame_t += dt
         self.pad.poll(dt)
         self.fp_tick(dt)                   # firstperson.py: mouse capture, controller looking
@@ -1551,6 +1678,9 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 rest = True
         if self.fp_on():
             dx, dy = self.fp_move(me, dx, dy)   # firstperson.py: walk where you look
+        if me.id in self.seats:       # defenses.py: manning a Gatling Turret - you can't walk
+            dx = dy = 0
+            sprint = False
         me.move = (dx, dy)
         me.resting = rest             # (holding X rests even with the stick pushed: you stop to rest)
         me.sprinting = sprint and not rest
@@ -1657,7 +1787,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         p.alive = True
         p.health, p.hunger, p.thirst, p.energy, p.warmth = 70.0, 70.0, 70.0, 100.0, 100.0
         p.inv = dict(STARTING_ITEMS)
-        p.hotbar = [None] * HOTBAR_SLOTS
+        hotbars.clear_all(p.hotbars)
         for k in p.inv:
             self._hotbar_add(p, k)
         p.sprite.visible = True
@@ -1674,13 +1804,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         p.health = 0
         p.attacking = False
         self.stat(p, "downed")
+        self.glog_down(p)
         p.sprite.visible = False
         p.held.visible = False
         self.burst(p.sprite.center_x, p.sprite.center_y, (200, 40, 40), 24, 160, 4, 0.8, layer=p.layer)
         self.play("die", 0.4, to=p)
         dropped, old_lost = self.drop_pack(p)     # backpack.py: it all lies where you fell (an older pack is lost)
         p.inv = {}
-        p.hotbar = [None] * HOTBAR_SLOTS
+        hotbars.clear_all(p.hotbars)
         p.equip = {s: None for s in ARMOR_SLOTS}
         p.sprinting = p.pad_sprint = False
         night = DUSK_START <= self.phase < DAWN_START
@@ -1712,7 +1843,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if p.trap_cd <= 0:
             for t in arcade.check_for_collision_with_list(p.sprite, self.layers[p.layer].traps):
                 if t.kind == "spike_trap":
-                    self.hurt_player(p, SPIKE_PLAYER_DAMAGE)
+                    self.hurt_player(p, SPIKE_PLAYER_DAMAGE, enemy=False)
                     self.damage_structure(t, 1)
                     p.trap_cd = 0.8
                     if self.time_alive - p.trap_warned > 12:
@@ -1772,7 +1903,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         p.health = min(STAT_MAX, p.health)
 
         p.attack_cd -= dt
-        if p.attacking and p.attack_cd <= 0 and not p.resting:   # resting = hands busy, no farming
+        if p.attacking and p.attack_cd <= 0 and not p.resting and p.id not in self.seats:   # resting = hands busy
             self.attack(p)
         p.swing = max(0, p.swing - dt)
         p.hurt = max(0, p.hurt - dt)
@@ -2148,6 +2279,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             cands = [n for lst in self.over.node_lists() for n in lst
                      if n.kind in kinds and n.state == "full" and dist(n.position, ref) < 900
                      and not petpath.skipped(self, a, n)]       # (ones it found no way to are left a while)
+            if job == "hauler" and cands:     # go for whichever of wood / stone it has hauled less of
+                gives = lambda n: NODES[n.kind]["gives"]
+                low = min({gives(n) for n in cands}, key=lambda g: a.hauled.get(g, 0))
+                cands = [n for n in cands if gives(n) == low]
             a.goal = min(cands, key=lambda n: dist(n.position, a.position)) if cands else None
             if a.goal is None:
                 if a.carrying:
@@ -2162,6 +2297,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 a.job_t = 1.6
                 for k, v in self.harvest(n, 1).items():
                     a.carry[k] = a.carry.get(k, 0) + v
+                    a.hauled[k] = a.hauled.get(k, 0) + v
                 if n.state != "full":
                     a.goal = None
         return mv
@@ -2608,9 +2744,10 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             size = self.layers[p.layer].size
             if a == "place":
                 p.selected = net.whole(kw.get("s"), p.selected, 0, HOTBAR_SLOTS - 1)
+                p.build_rot = net.num(kw.get("r"), getattr(p, "build_rot", 0.0), 0, 360)   # buildline.py
                 self.place(p, (net.num(kw["x"], -1e6, -1e6, 1e6), net.num(kw["y"], -1e6, -1e6, 1e6)))
             elif a == "craft":
-                self.craft(p, net.whole(kw.get("i"), -1))
+                self.craft(p, net.whole(kw.get("i"), -1), net.whole(kw.get("n"), 1, 1, CRAFT_MAX))
             elif a == "use" and kw.get("item") in ITEMS:
                 self.consume(p, kw["item"])
             elif a == "quick":
@@ -2622,15 +2759,28 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.assign_hotbar(p, kw["item"], None if s is None else net.whole(s, p.selected, 0, HOTBAR_SLOTS - 1))
             elif a == "unequip" and kw.get("slot") in ARMOR_SLOTS:
                 self.unequip(p, kw["slot"])
+            elif a == "scrap" and kw.get("item") in ITEMS:
+                self.scrap_item(p, kw["item"])              # scrap.py
+            elif a == "scrapb":
+                self.scrap_building(p, net.whole(kw.get("sid"), -1))
+            elif a == "equipset" and kw.get("mode") in self.EQUIP_MODES:
+                self.equip_set(p, kw["mode"])
+            elif a == "fix" and (kw.get("slot") in ARMOR_SLOTS or kw.get("item") in ITEMS):   # durability.py
+                slot = kw.get("slot") if kw.get("slot") in ARMOR_SLOTS else None
+                self.repair_gear(p, None if slot else kw["item"], slot)
             elif a == "deposit" and kw.get("item") in ITEMS:
                 self.deposit(p, kw["item"], net.whole(kw.get("n", 1), 0, 0, 10 ** 9))
             elif a == "withdraw" and kw.get("item") in ITEMS:
                 self.withdraw(p, kw["item"], net.whole(kw.get("n", 1), 0, 0, 10 ** 9))
             elif a == "tame":
                 self.tame(p, net.whole(kw.get("aid"), -1))
+            elif a == "hb":
+                self.hotbar_action(p, kw)       # hotbars.py: switch / make / rename / toggle / delete
+            elif a == "autoarrows":
+                self.defense_action(p, kw)     # defenses.py: only the host's machine can flip it
             elif a == "pets":
                 self.command_pets(p)
-            elif a in ("petmode", "petname", "petarmor", "petsall"):
+            elif a in ("petmode", "petname", "petarmor", "petsall", "petfree"):
                 self.pet_action(p, a, kw)      # pets.py: only ever touches your own pets
             elif a == "throw":
                 p.selected = net.whole(kw.get("s"), p.selected, 0, HOTBAR_SLOTS - 1)
@@ -2689,7 +2839,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 common["nm"] = moves
             self.sent_nodes_ver = self.nodes_ver
         if self.struct_ver != self.sent_struct_ver:
-            common["st"] = [[s.sid, s.kind, s.center_x, s.center_y, round(s.hp, 1), li(s.layer), int(s.lit)]
+            common["st"] = [[s.sid, s.kind, s.center_x, s.center_y, round(s.hp, 1), li(s.layer), int(s.lit),
+                             round(s.angle, 1)]
                             for s in self.structs.values()]
             self.sent_struct_ver = self.struct_ver
         if self.storage_ver != self.sent_storage_ver:
@@ -2698,12 +2849,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         common["bp"] = self.packs_net()           # backpack.py: where the dropped packs are
         common["spr"] = [p.id for p in self.players.values() if self.sprint_active(p)]
         common["eq"] = {str(p.id): [p.equip.get(s) or "" for s in ARMOR_SLOTS] for p in self.players.values()}
+        common.update(self.defense_net())        # defenses.py: gatling gunners, auto-craft toggle
         self.events_all = []
         for p in self.players.values():
             if not p.conn:
                 continue
             msg = dict(common)
-            msg["you"] = {"inv": p.inv, "hb": p.hotbar, "eq": p.equip, "h": r1(p.health), "hu": r1(p.hunger),
+            msg["you"] = {"inv": p.inv, "hb": p.hotbar, "hbs": hotbars.pack(p.hotbars), "hba": p.hb_active,
+                          "eq": p.equip, "wr": p.wear, "h": r1(p.health), "hu": r1(p.hunger),
                           "th": r1(p.thirst), "en": r1(p.energy), "wa": r1(p.warmth), "tp": p.tp,
                           "x": r1(p.sprite.center_x), "y": r1(p.sprite.center_y), "ly": li(p.layer),
                           "hurt": r1(p.hurt), "rs": r1(p.respawn_t)}
@@ -2779,17 +2932,20 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.set_node_state(n, CODE_NODE.get(ch, "full"))
         if "st" in m:
             seen = set()
-            for sid, kind, x, y, hp, ly, lit in m["st"]:
+            for sid, kind, x, y, hp, ly, lit, *more in m["st"]:
                 seen.add(sid)
                 s = self.structs.get(sid)
                 if s is None:
-                    s = self.add_structure(kind, x, y, sid, LAYERS[ly])
+                    s = self.add_structure(kind, x, y, sid, LAYERS[ly], angle=net.num(more[0], 0.0) if more else 0.0)
+                    if self.got_structs:            # (not the ones already there when you joined)
+                        buildfx.start(self, s)
                 if hp < s.hp:
                     s.flash = 0.15
                 s.hp = hp
                 self.set_fire(s, bool(lit))
             for sid in [k for k in self.structs if k not in seen]:
                 self.remove_structure(self.structs[sid])
+            self.got_structs = True
         if "sto" in m:
             self.storage = m["sto"]
         seen = set()
@@ -2819,6 +2975,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         for pid in [k for k in self.players if k not in seen]:
             self.remove_player(self.players[pid])
         self.packs_apply(m.get("bp"))      # backpack.py
+        self.defense_net_apply(m)          # defenses.py
         sprinting = set(m.get("spr") or [])
         for p in self.players.values():
             p.sprint_seen = p.id in sprinting
@@ -2830,8 +2987,12 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if me and "you" in m:
             y = m["you"]
             me.inv = y["inv"]
+            if "hbs" in y:                                  # hotbars.py (older hosts send only the one)
+                me.hotbars = hotbars.unpack(y["hbs"])
+                me.hb_active = hotbars.clamp_active(me.hotbars, y.get("hba"))
             me.hotbar = y["hb"]
             me.equip = y["eq"]
+            me.wear = durability.clean(y.get("wr"))     # (older hosts send none: everything looks new)
             if y["h"] < self.last_my_health - 0.5 and y["hurt"] > 0:
                 me.hurt = 0.35
             self.last_my_health = me.health = y["h"]
@@ -2975,12 +3136,18 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
     # ------------------------------------------------------------------ starting
     def start(self, save=None):
         """Start a game: a brand new one, or (with `save`) a saved one picked on the title screen."""
+        map_note = None
         if save:     # saves from before worldgen versions have no "worldgen": the legacy map, exactly
             self.setup(save["seed"], int(save.get("worldgen", biomes.LEGACY)))
+        elif self.chosen_map()[0] == "random":       # randmap.py: a fresh layout from the title screen's seed
+            want = self.chosen_map()[1]
+            used = self.setup_random(want)
+            map_note = f"Random map - seed {used}" + (f" (seed {want} didn't pass the checks)" if used != want else "")
         else:
             self.setup(random.randrange(1 << 30))
         self.away = {}
         self.save_path = None
+        self.glog_reset()                  # gamelog.py
         if save:
             self.load_world(save)          # savegame.py
             self.save_path = save.get("_path")
@@ -3007,6 +3174,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self.state = "playing"
         for _ in range(self.animal_cap // 2):
             self.spawn_animal()
+        if map_note:
+            self.say(map_note, 6)
 
     def end_intro(self):
         self.intro = None
@@ -3058,6 +3227,9 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if self.paused and key == arcade.key.S:
             self.save_game(manual=True)
             return
+        if key == arcade.key.J and self.state == "playing" and (self.paused or self.ui_open in (None, "journal")):
+            self.toggle_journal()          # journal.py
+            return
         if key == arcade.key.ESCAPE:
             if self.ui_open:
                 self.ui_open = None
@@ -3066,8 +3238,28 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             return
         if self.ui_scroll_key(key):        # ui.py: UP / DOWN / PAGE keys scroll crafting & pets
             return
+        if self.ui_open == "inv" and key in (arcade.key.BRACKETLEFT, arcade.key.BRACKETRIGHT):
+            self.set_inv_tab(self.me.inv_tab + (1 if key == arcade.key.BRACKETRIGHT else -1))
+            return
+        if self.ui_open == "pets" and key in (arcade.key.LEFT, arcade.key.RIGHT):
+            self.switch_menu_tab(1 if key == arcade.key.RIGHT else -1)     # pets.py: the menu's tabs
+            return
         if self.ui_open == "inv" and key in (arcade.key.LEFT, arcade.key.RIGHT):
             self.craft_tab = (self.craft_tab + (1 if key == arcade.key.RIGHT else -1)) % len(CRAFT_TABS)
+            return
+        if self.ui_open == "inv" and key == arcade.key.R:       # durability.py: repair what's under the mouse
+            self.repair_hovered()
+            return
+        if key == arcade.key.R and not self.ui_open and self.me and buildline.rotates(self.me.hotbar[self.me.selected]):
+            buildline.turn(self.me, -1 if modifiers & arcade.key.MOD_SHIFT else 1)     # turn the wall / bridge
+            return
+        if self.ui_open == "inv" and key in (arcade.key.DELETE, arcade.key.BACKSPACE):
+            it = self.inv_item_at(*self.mouse_screen)     # ui.py: the backpack item under the pointer
+            if it:
+                self.ask_scrap_item(it)                   # scrap.py: press twice to confirm
+            return
+        if self.ui_open == "inv" and key in ui.EQUIP_KEYS:      # Z / X / C: equip best / strongest / warmest
+            self.action("equipset", mode=ui.EQUIP_KEYS[key])
             return
         if self.ui_open == "storage" and arcade.key.KEY_1 <= key <= arcade.key.KEY_4:
             self.move_amount = key - arcade.key.KEY_1
@@ -3078,10 +3270,14 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if key in (arcade.key.TAB, arcade.key.I):
             self.ui_open = None if self.ui_open == "inv" else "inv"
             self.mouse_down = False
+            if self.ui_open == "inv" and self.me:
+                self.set_inv_tab(0, opening=True)          # the backpack always opens on All
         elif arcade.key.KEY_1 <= key <= arcade.key.KEY_8 and self.me:
             self.me.selected = key - arcade.key.KEY_1
         elif key == arcade.key.Q:
             self.action("quick")
+        elif key == arcade.key.H and self.me and not self.ui_open:
+            self.hb_press(self.me)               # hotbars.py: let go soon = next hotbar, hold = wheel
         elif key == arcade.key.E:
             self.interact_key()
         elif key == arcade.key.F:
@@ -3095,6 +3291,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             return
         if self.ui_open == "storage":
             self.ui_open = None
+        elif me.id in self.seats or self.near_gatling(me):    # defenses.py: climb on / off a Gatling Turret
+            self.action("interact")
         elif self.near_storage(me):
             self.ui_open = "storage"
             self.mouse_down = False
@@ -3113,8 +3311,11 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             step = 30 if modifiers & arcade.key.MOD_SHIFT else 5
             self.diff_adjust(self.menu_sel, step if key in (arcade.key.RIGHT, arcade.key.D) else -step)
             return
-        if key == arcade.key.ESCAPE and self.menu in ("diff", "load", "save", "confirm", "ach", "summary", "gfx"):
+        if key == arcade.key.ESCAPE and self.menu in ("diff", "load", "save", "confirm", "ach", "summary", "gfx",
+                                                      "map"):
             self.menu_back()
+            return
+        if self.menu == "map" and self.map_key(key):       # randmap.py: the seed row
             return
         if self.menu == "load" and key in (arcade.key.DELETE, arcade.key.BACKSPACE):
             self.delete_highlighted()
@@ -3153,6 +3354,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
 
     def on_key_release(self, key, modifiers):
         self.keys.discard(key)
+        if key == arcade.key.H and self.me and self.state == "playing":
+            self.hb_release(self.me)
 
     def on_mouse_motion(self, x, y, dx, dy):
         if self.fp_mouse(dx, dy):          # firstperson.py: mouse looks around
@@ -3194,10 +3397,13 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if self.cut:
             self.skip_cutscene()
             return
+        if self.state == "playing" and self.paused and self.me:
+            self.click_pause(x, y)         # journal.py: the JOURNAL button
+            return
         if self.state != "playing" or self.paused or not self.me:
             return
         if self.ui_open == "inv":
-            self.click_inventory(x, y, button)
+            self.click_inventory(x, y, button, modifiers)
             return
         if self.ui_open == "storage":
             self.click_storage(x, y, button, modifiers)
@@ -3236,9 +3442,11 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             self.action("tame", aid=t.aid)
         elif kind == "build":
             tx, ty = self.aim_world()
-            self.action("place", x=tx, y=ty, s=self.me.selected)
+            self.action("place", x=tx, y=ty, s=self.me.selected, r=getattr(self.me, "build_rot", 0.0))
         elif kind in ("food", "seed"):
             self.action("use", item=sel)
+        elif sel == "repair_hammer":
+            self.ask_scrap_building()        # scrap.py: use the hammer twice on a building to take it apart
         elif kind == "throw":
             me = self.me
             if self.use_pad:      # controller: throw it a good way in front of you
@@ -3250,6 +3458,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
     def on_mouse_release(self, x, y, button, modifiers):
         if button == arcade.MOUSE_BUTTON_LEFT:
             self.mouse_down = False
+            if self.ui_open == "inv" and self.me and not self.use_pad:
+                self.inv_mouse_release(*self.to_layout(x, y))      # ui.py: drop a dragged item
 
     def on_mouse_scroll(self, x, y, scroll_x, scroll_y):
         if self.local and self.state == "playing" and not self.local_mouse():
@@ -3310,7 +3520,9 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                     self._stick_x = 0.2
                 elif abs(lx) < 0.3:
                     self._stick_x = 0
-            if "b" in pr and self.menu in ("diff", "load", "save", "confirm", "ach", "summary", "gfx"):
+            if self.menu == "map":
+                self.map_pad(pr, pad.left[0], dt)          # randmap.py: LEFT / RIGHT on the seed row
+            if "b" in pr and self.menu in ("diff", "load", "save", "confirm", "ach", "summary", "gfx", "map"):
                 self.menu_back()
                 return
             if "x" in pr and self.menu == "load":
@@ -3330,6 +3542,8 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.leave_game()
             elif "x" in pr:
                 self.save_game(manual=True)
+            elif "y" in pr:
+                self.open_journal()        # journal.py
             return
         if self.rename_pad(pr):            # pets.py: controller typing a pet's name
             return
@@ -3341,6 +3555,9 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         me = self.me
         if not me:
             return
+        if not self.ui_open and buildline.rotates(me.hotbar[me.selected]) and ("dpleft" in pr or "dpright" in pr):
+            buildline.turn(me, 1 if "dpleft" in pr else -1)     # buildline.py: D-pad turns a wall / bridge piece
+            pr = pr - {"dpleft", "dpright"}
         if "leftshoulder" in pr or (not self.ui_open and "dpleft" in pr):
             me.selected = (me.selected - 1) % HOTBAR_SLOTS
         if "rightshoulder" in pr or (not self.ui_open and "dpright" in pr):
@@ -3357,10 +3574,23 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
                 self.click(mx, my, arcade.MOUSE_BUTTON_LEFT)
             self.ui_scroll_pad(pad, dt)      # ui.py: right stick scrolls long lists
             if self.ui_open == "inv":
+                self.inv_pad_hold(pad, dt)       # ui.py: hold A on an item to pick it up
+                if "leftstick" in pr:
+                    self.set_inv_tab(me.inv_tab + 1)
+                if getattr(self, "inv_held", None) and "b" in pr:
+                    self.inv_held = None         # B puts a picked-up item back instead of closing
+                    pr = pr - {"b"}
                 if "lt" in pr:
                     self.craft_tab = (self.craft_tab - 1) % len(CRAFT_TABS)
                 if "rt" in pr:
                     self.craft_tab = (self.craft_tab + 1) % len(CRAFT_TABS)
+            if self.ui_open == "pets":        # pets.py: LT / RT switch the menu's tabs
+                if "lt" in pr:
+                    self.switch_menu_tab(-1)
+                if "rt" in pr:
+                    self.switch_menu_tab(1)
+            if self.ui_open == "inv" and "x" in pr:
+                self.craft_amount = (self.craft_amount + 1) % len(ui.AMOUNTS)
             if self.ui_open == "storage" and "x" in pr:
                 self.move_amount = (self.move_amount + 1) % len(ui.AMOUNTS)
             if "y" in pr or "b" in pr or "back" in pr:
@@ -3369,8 +3599,16 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
         if "dpup" in pr:
             self.toggle_pets(True)
             return
-        if "y" in pr or "back" in pr:
+        if "back" in pr:                 # hotbars.py: tap View = next hotbar, hold it = the wheel
+            self.hb_press(me, pad=True)
+        if getattr(me, "hb_hold", None) is not None and getattr(me, "hb_by_pad", False):
+            if "back" in pad.down:
+                self.hb_aim(me, pad.right[0], pad.right[1])
+            else:
+                self.hb_release(me)
+        if "y" in pr:
             self.ui_open = "inv"
+            self.set_inv_tab(0, opening=True)          # the backpack always opens on All
             self.mouse_down = False
             self.mouse_screen = (W / 2, H / 2)
             return
@@ -3382,6 +3620,7 @@ class LastLight(biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coo
             pk = self.pack_of(me)       # backpack.py: B next to your pack picks it up
             at_pack = pk is not None and pk.layer == me.layer and dist(pk.pos, me.pos) < backpack.REACH
             if (at_pack or self.near_storage(me) or self.near_exit(me) or self.near_pond(me)
+                    or me.id in self.seats or self.near_gatling(me)
                     or lairs.near_altar(self, me) or explore.near(self, me)):
                 self.interact_key()
             else:

@@ -40,6 +40,7 @@ import art
 import art_extra
 import base
 import biomes
+import buildline
 import defenses
 import terrain_map as TM
 from settings import *
@@ -107,6 +108,7 @@ base.NODE_RADIUS.update({"clay": 24, "river_reeds": 16, "tall_grass": 18})
 ANIMALS["duck"] = {"hp": 3, "speed": 120, "temper": "flee", "drops": {"meat": 1, "feather": 2}, "swims": True,
                    "tame": None, "chance": 0, "job": None, "dmg": 0, "desc": ""}
 defenses.WALK_THROUGH = tuple(defenses.WALK_THROUGH) + FLAT_BUILDS     # nobody bumps into these
+defenses.FLOOR_BUILDS = tuple(defenses.FLOOR_BUILDS) + ("stone_path",)  # paves under walls, huts, lanterns...
 
 CRAFT_TABS["Tools"].append(R("fishing_rod", {"wood": 3, "fiber": 4}))
 CRAFT_TABS["Tools"].append(R("hoe", {"wood": 3, "stone": 2}))
@@ -193,11 +195,8 @@ def _cells_from_structs(game):
     for s in getattr(game, "structs", {}).values():
         if s.layer != "over" or s.kind not in ("bridge", "stone_path"):
             continue
-        half = 40 if s.kind == "bridge" else 20
         cells = r.bridge_cells if s.kind == "bridge" else r.path_cells
-        for ix in range(int((s.center_x - half + 1) // C), int((s.center_x + half - 1) // C) + 1):
-            for iy in range(int((s.center_y - half + 1) // C), int((s.center_y + half - 1) // C) + 1):
-                cells.add((ix, iy))
+        cells |= buildline.cells(s, C)          # (bridges may be turned: buildline.py)
         if s.kind == "bridge":
             r.bridge_spots.append((s.center_x, s.center_y))
     return r
@@ -206,7 +205,7 @@ def _cells_from_structs(game):
 # =========================================================================== terrain hooks (pure functions)
 def keepout(layout, x, y):
     m = TM.get(layout)
-    return bool(m and m.cell(x, y) & TM.KEEP)
+    return bool(m and (m.cell(x, y) & TM.KEEP or (m.clearings and m.in_clearing(x, y))))
 
 
 def blocked(game, x, y, layer):
@@ -277,10 +276,8 @@ def build_ok(game, item, x, y, layer):
         return None
     m = tmap(game)
     f = m.cell(x, y)
-    if item == "bridge":
-        if not (f & TM.WATER) or f & TM.BRIDGE:
-            return False
-        return not any(_dist((x, y), q) < 60 for q in _cells_from_structs(game).bridge_spots)
+    if item == "bridge":        # buildline.py checks the water under it (rivers, lakes, ponds) and overlaps
+        return not f & TM.BRIDGE
     if f & (TM.CLIFF | TM.BRIDGE) or game.terrain_water(x, y, layer):
         return False
     return None
@@ -468,8 +465,8 @@ def swing(game, p, item, w):
         elif roll < 0.6:
             got["carrot_seeds"] = 1
         game.stat(p, "gathered", sum(got.values()))
-        for k, v in got.items():
-            game.give(p, k, v, n.position if k == "fiber" else None)
+        for i, (k, v) in enumerate(got.items()):     # one popup per item, stacked
+            game.give(p, k, v, (n.position[0], n.position[1] + 18 * i))
         return True
     if item == "hoe":
         return _till(game, p)

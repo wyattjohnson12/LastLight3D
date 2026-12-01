@@ -33,6 +33,17 @@ calls its hooks. If you are adding a biome, you should only need to edit your ow
   borders, and the ground tint already uses it (`biomes.blend_tint`).
 * Legacy worlds (worldgen 1) use `LegacyLayout`: `"mire"` inside the swamp blobs, `"forest"` everywhere else.
 
+## Random maps (worldgen 3, `randmap.py`)
+
+The title screen's **Map: Random** option builds worldgen 3 (`biomes.RANDOM`) with `randmap.RandomLayout`:
+same size and the same interface (`seed`, `size`, `centre`, `ring`, `centres`, `biome_at`, `forest_r`,
+`version`), so every module works unchanged. The easy regions (`settings.MAP_TIER` 0-1) share a band round
+the forest and the hard ones fill everything beyond it; regions are warped Voronoi blobs. Its extra
+`layout.spots` are road ends where `explore.py` tries to put a place first. `terrain_map.py` asks
+`randmap.make_rivers` for rivers (drained downhill over the hill field) and adds side roads + clearings at
+the spots; Classic (worldgen 2) never reaches either branch. `randmap.validate` flood-fills the finished world
+on foot. If you change anything a random world is built from, test with `python3 test_randommap.py` too.
+
 ## Adding a biome (template: `tundra.py`)
 
 ```python

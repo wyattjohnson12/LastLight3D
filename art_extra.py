@@ -435,6 +435,19 @@ def _brazier_img():
     return _finish(img, 48, 48)
 
 
+def _anvil_img():
+    img = _canvas(52, 44)
+    _shadow(img, (4, 6, 50, 44), alpha=80, blur=2)
+    _rrect(img, (14, 4, 38, 14), 2, (110, 74, 42, 255), (60, 40, 22, 255), 1.2)          # wooden block
+    _rrect(img, (20, 13, 32, 24), 1, (70, 72, 80, 255), (36, 36, 42, 255), 1)            # waist
+    _poly(img, [(4, 30), (10, 24), (42, 24), (48, 28), (48, 36), (8, 36)],                # face + horn
+          (96, 100, 110, 255), (40, 42, 48, 255), 1.2)
+    _line(img, [(11, 34), (46, 34)], (170, 176, 186, 220), 1.4)                          # shiny top edge
+    _line(img, [(40, 38), (47, 44)], (110, 74, 42, 255), 2.2)                            # hammer resting on it
+    _rrect(img, (43, 40, 51, 44), 1, (150, 148, 142, 255), (70, 70, 72, 255), 0.8)
+    return _finish(img, 52, 44)
+
+
 def _tex_b(name, maker, hb):
     return lambda: _tex(f"build_{name}", maker, [(-hb[0], -hb[1]), (hb[0], -hb[1]), (hb[0], hb[1]), (-hb[0], hb[1])])
 
@@ -442,6 +455,7 @@ def _tex_b(name, maker, hb):
 art.STRUCTURE_ICONS.update({
     "workbench": _tex_b("workbench", _workbench_img, (26, 20)),
     "furnace": _tex_b("furnace", _furnace_img, (22, 22)),
+    "anvil": _tex_b("anvil", _anvil_img, (22, 16)),
     "storage": _tex_b("storage", _storage_img, (22, 19)),
     "iron_wall": _tex_b("iron_wall", _iron_wall_img, (19, 19)),
     "brazier": _tex_b("brazier", _brazier_img, (16, 16)),

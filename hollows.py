@@ -10,7 +10,7 @@ What's here (art in art_hollows.py, creature models in tools/blender/models/holl
     after the pitch-dark cave. Still cold, and the dark spawns are tougher than the cave's.
   * Resources: plenty of cave crystal, iron and coal, and rare STARSTONE veins (deep inside, far from the
     ladders). Starstone makes the end-game kit: the Starstone Pickaxe (fastest mining there is), the
-    Starstone Helm (armor 6, the best helmet) and the Starforged Blade (upgrades the Ember Blade).
+    Starforged Battleaxe (the best chopper, a decent weapon too), the Starstone Helm (armor 6, the best helmet) and the Starforged Blade (upgrades the Ember Blade).
   * Creatures: Shard Crawlers (crystal-backed spiders), Hollow Bats (fast, weak, flying) and Geode Golems
     (huge, slow, hit hard; drop crystal and sometimes starstone).
   * The regular cave gets faint glowing fungus along its walls (every world, old ones too: they're plain
@@ -59,6 +59,12 @@ ITEMS.update({
     "star_blade": {"name": "Starforged Blade", "kind": "weapon", "damage": 15, "reach": 80, "cooldown": 0.32,
                    "burn": 1, "desc": "Your Ember Blade, reforged with starstone: 15 damage, quick, longer reach, "
                                       "sets enemies on fire. The best blade there is."},
+    # the best chopper; as a weapon it hits harder than the Iron Sword but swings slower (~14.6 damage a
+    # second against the sword's 15), so every boss weapon (Titan Hammer ~16.5 and up) stays ahead
+    "star_battleaxe": {"name": "Starforged Battleaxe", "kind": "tool", "damage": 7, "reach": 66, "cooldown": 0.48,
+                       "harvest": {"tree": 5, "whitewood": 5, "charred_tree": 4},
+                       "desc": "The best axe there is: 5x wood from trees (more from every kind of tree than "
+                               "the Iron Axe). 7 damage a swing - a solid weapon, but slower than a sword."},
 })
 NODES.update({
     "starstone": {"gives": "starstone", "hp": 16, "regrow": 420, "needs": "iron_pickaxe",
@@ -67,6 +73,7 @@ NODES.update({
                      "hard": "Crystal-hard rubble plugs this shaft. Break it with an IRON pickaxe."},
 })
 PICK_TIER["starstone_pickaxe"] = 3
+AXE_TIER["star_battleaxe"] = 3
 base.NODE_RADIUS.update({"starstone": 34, "sealed_shaft": 34})
 ZOMBIES.update({
     #                 hp  speed damage attack_every
@@ -75,6 +82,7 @@ ZOMBIES.update({
     "geode_golem": (48, 50, 26, 1.5),        # the cave golem is (30, 46, 20, 1.5)
 })
 CRAFT_TABS["Tools"].append(R("starstone_pickaxe", {"wood": 2, "iron_ingot": 2, "starstone": 3}, "workbench"))
+CRAFT_TABS["Tools"].append(R("star_battleaxe", {"wood": 2, "iron_ingot": 3, "starstone": 3}, "workbench"))
 CRAFT_TABS["Tools"].append(R("star_blade", {"ember_blade": 1, "starstone": 4, "crystal": 3}, "workbench"))
 CRAFT_TABS["Armor"].append(R("starstone_helm", {"starstone": 3, "iron_ingot": 2, "leather": 1}, "workbench"))
 RECIPES[:] = [r for tab in CRAFT_TABS.values() for r in tab]   # same list object, crafting indexes in tab order

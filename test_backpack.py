@@ -294,8 +294,152 @@ def test_sprint():
     g.close()
 
 
+def test_craft_amounts():
+    """Crafting 1 / 5 / 10 / Max: stops cleanly when the materials run out, and the host checks a client's count."""
+    import arcade
+    import explore
+    import ui
+    from settings import CRAFT_MAX
+    g = main.LastLight()
+    fresh(g)
+    me = g.me
+    g.near_storage = lambda p, r=0: False
+    idx, rec = next((i, r) for i, r in enumerate(main.RECIPES) if r["at"] is None and explore.known(g, r)
+                    and r["item"] not in r["cost"])
+    item = rec["item"]
+
+    def stock(times):
+        me.inv = {k: v * times for k, v in rec["cost"].items()}
+
+    stock(3)
+    g.craft(me, idx, 5)                     # asked for 5, only enough for 3
+    assert me.inv.get(item, 0) == 3 * rec["n"], me.inv
+    assert all(me.inv.get(k, 0) == 0 for k in rec["cost"]), "every material used, none went negative"
+    stock(2)
+    g.craft(me, idx, 1)
+    assert me.inv.get(item, 0) == rec["n"], "x1 makes just one"
+    stock(7)
+    g.craft(me, idx, CRAFT_MAX)
+    assert me.inv.get(item, 0) == 7 * rec["n"], "Max makes as many as the materials allow"
+    stock(0)
+    g.craft(me, idx, 10)
+    assert me.inv.get(item, 0) == 0, "nothing to craft with: nothing made"
+    # the buttons: 1, 5, 10, Max, and shift-click is Max
+    g.craft_amount = 2
+    assert g.craft_times() == 10 and g.craft_times(arcade.key.MOD_SHIFT) == CRAFT_MAX
+    g.craft_amount = len(ui.AMOUNTS) - 1
+    assert g.craft_times() == CRAFT_MAX
+    # online: the host clamps whatever count a client sends
+    g.net = "host"
+    pal = g.add_player("Pal", conn=FakeConn())
+    pal.sprite.position = me.sprite.position
+    for n, want in ((4, 4), (10 ** 9, 50), (-5, 1), ("lots", 1)):
+        pal.inv = {k: v * 50 for k, v in rec["cost"].items()}
+        g.host_message(pal, {"t": "act", "a": "craft", "i": idx, "n": n})
+        assert pal.inv.get(item, 0) == want * rec["n"], (n, pal.inv)
+    g.remove_player(pal)
+    g.net = None
+    g.close()
+
+
+def test_inventory_order():
+    """Backpack tabs filter by kind, opening shows All, items move by drag (mouse) or hold-A (controller),
+    new items go on the end, and saves keep each player's order (old saves: the usual order)."""
+    import invorder
+    from settings import ITEMS
+    # the pure parts
+    order = []
+    inv = {"stone": 3, "wood": 2, "berries": 1}
+    got = [i for i, _ in invorder.ordered(order, inv)]
+    assert got == [i for i in ITEMS if i in inv], "with no order yet: the usual item order"
+    invorder.swap(order, "berries", got[0])
+    assert [i for i, _ in invorder.ordered(order, inv)][0] == "berries"
+    inv["spear"] = 1
+    assert [i for i, _ in invorder.ordered(order, inv)][-1] == "spear", "new items go on the end"
+    inv["berries"] = 0
+    assert "berries" not in [i for i, _ in invorder.ordered(order, inv)], "empty stacks don't show"
+    inv["berries"] = 2
+    assert [i for i, _ in invorder.ordered(order, inv)][0] == "berries", "...but keep their place"
+    invorder.swap(order, "wood", None)
+    assert order[-1] == "wood", "dropping on an empty cell moves it to the end"
+    food = invorder.TABS.index(next(t for t in invorder.TABS if t[0] == "Food"))
+    assert [i for i, _ in invorder.ordered(order, inv, food)] == ["berries"]
+    for item, info in ITEMS.items():          # every item shows in some tab besides All
+        assert any(invorder.in_tab(item, t) for t in range(1, len(invorder.TABS))), (item, info["kind"])
+
+    # in the game
+    g = main.LastLight()
+    fresh(g)
+    me = g.me
+    me.inv = {"wood": 5, "stone": 4, "berries": 3, "spear": 1}
+    me.inv_order = []
+    g.ui_open = "inv"
+    g.set_inv_tab(3, opening=True)
+    g.on_key_press(main.arcade.key.TAB, 0)
+    g.on_key_press(main.arcade.key.TAB, 0)                  # close and open again: back on All
+    assert g.ui_open == "inv" and me.inv_tab == 0
+    g.on_key_press(main.arcade.key.BRACKETRIGHT, 0)
+    assert me.inv_tab == 1 and [i for i, _ in g.inv_slots()] == ["spear"], "the Gear tab"
+    g.set_inv_tab(0)
+    slots = dict(g.inv_slots())
+    names = [i for i, _ in g.inv_slots()]
+
+    def centre(item):
+        l, r, b, t = dict(g.inv_slots())[item]
+        return (l + r) / 2, (b + t) / 2
+
+    # mouse: drag one item onto another swaps them
+    g.use_pad = False
+    a, b = names[0], names[-1]
+    g.click_inventory(*centre(a), main.arcade.MOUSE_BUTTON_LEFT)
+    g.inv_mouse_release(*centre(b))
+    now = [i for i, _ in g.inv_slots()]
+    assert now[0] == b and now[-1] == a, now
+    # mouse: a click without moving still puts it on the hotbar
+    me.selected = 2
+    g.click_inventory(*centre("berries"), main.arcade.MOUSE_BUTTON_LEFT)
+    g.inv_mouse_release(*centre("berries"))
+    assert me.hotbar[2] == "berries", me.hotbar
+    assert [i for i, _ in g.inv_slots()] == now, "a click doesn't move anything"
+
+    # controller: tap A = hotbar, hold A = pick up, A on another item = swap
+    class Pad:
+        down = set()
+    pad = Pad()
+    g.use_pad = True
+    me.selected = 3
+    g.click_inventory(*centre("spear"), main.arcade.MOUSE_BUTTON_LEFT)
+    pad.down = set()
+    g.inv_pad_hold(pad, 0.05)
+    assert me.hotbar[3] == "spear" and not g.inv_held, "a tap puts it on the hotbar"
+    first = [i for i, _ in g.inv_slots()][0]
+    g.click_inventory(*centre("stone"), main.arcade.MOUSE_BUTTON_LEFT)
+    pad.down = {"a"}
+    for _ in range(10):
+        g.inv_pad_hold(pad, 0.05)
+    assert g.inv_held == "stone", "holding A picks it up"
+    pad.down = set()
+    g.click_inventory(*centre(first), main.arcade.MOUSE_BUTTON_LEFT)
+    after = [i for i, _ in g.inv_slots()]
+    assert after[0] == "stone" and not g.inv_held, after
+
+    # saves keep the order; older saves (no order) load fine
+    want = list(me.inv_order)
+    data = json.loads(json.dumps(g.save_data()))
+    fresh(g, save=data)
+    assert g.me.inv_order == want, (g.me.inv_order, want)
+    for rec in data.get("players", {}).values():
+        rec.pop("inv_order", None)
+    fresh(g, save=data)
+    assert [i for i, _ in g.inv_items()] == [i for i in ITEMS if g.me.inv.get(i, 0) > 0]
+    g.ui_open = None
+    g.close()
+
+
 if __name__ == "__main__":
     test_backpack()
     test_sprint()
+    test_craft_amounts()
+    test_inventory_order()
     print("backpack & sprint checks passed: drop on death, owner pick-up, dawn expiry, one pack each, guards, "
-          "saves, co-op snapshot, sprint energy & speed")
+          "saves, co-op snapshot, sprint energy & speed, craft amounts, backpack tabs & order")

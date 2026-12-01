@@ -187,8 +187,50 @@ def main_test():
     respawn_all(g)
     assert st.state == "full" and dist(st.base, old_spot) > 1
 
+    # ---- 8. stone paths are a floor: they go under any building, and anything builds on top of them
+    path_floor(g)
+
     g.close()
-    print("base.py checks passed: nodes never regrow in place, bases stay clear, flag, saves and co-op sync OK")
+    print("base.py checks passed: nodes never regrow in place, bases stay clear, flag, saves and co-op sync OK, "
+          "paths go under everything")
+
+
+def path_floor(g):
+    from settings import GRID, ITEMS
+    fresh(g)
+    me = g.me
+    rng = random.Random(3)
+
+    def ok(item, t):
+        me.hotbar[me.selected] = item
+        me.inv[item] = me.inv.get(item, 0) + 1
+        r = g.placement(me, t)
+        return bool(r and r[2])
+
+    def put(item, t):
+        me.hotbar[me.selected] = item
+        n = len(g.structs)
+        assert g.place(me, t) and len(g.structs) == n + 1, f"{item} was placed"
+
+    def clear_spot(item):
+        for _ in range(3000):
+            x, y = rng.uniform(300, g.over.size - 300), rng.uniform(300, g.over.size - 300)
+            me.sprite.center_x, me.sprite.center_y = x, y
+            t = (x + GRID * 2, y)
+            if ok(item, t) and ok("stone_path", t):
+                return t
+        raise AssertionError(f"no clear spot for {item}")
+
+    kinds = [k for k, v in ITEMS.items() if v["kind"] == "build" and k not in ("bridge", "stone_path", "base_flag")]
+    for k in kinds:
+        t = clear_spot(k)
+        put(k, t)
+        assert ok("stone_path", t), f"a stone path goes under a {k}"
+        put("stone_path", t)
+        assert not ok("stone_path", t), "but not on top of another path"
+        t = clear_spot(k)
+        put("stone_path", t)
+        assert ok(k, t), f"a {k} can be built on a stone path"
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ art_hollows.py - painted-in-code art for THE CRYSTAL HOLLOWS (hollows.py), same 
   * starstone()                 the rare deep ore node
   * seal() / rim() / hole() / shaft_exit()   the plugged shaft in the cave that leads down
   * enemies: shard_crawler, hollow_bat, geode_golem (plugged into art_extra.enemy)
-  * icons: starstone, starstone_pickaxe, star_blade, starstone_helm (+ the worn helm)
+  * icons: starstone, starstone_pickaxe, star_battleaxe, star_blade, starstone_helm (+ the worn helm)
 Every texture can be overridden with assets/<name>.png like the rest of the art.
 """
 import math
@@ -342,6 +342,17 @@ def _star_pick_icon(img):
     _line(img, [(36, 12), (43, 28)], (255, 255, 255, 220), 1.2)
 
 
+def _star_axe_icon(img):
+    _line(img, [(4, 27), (40, 24)], (70, 60, 96, 255), 4.5)
+    _line(img, [(8, 26.6), (14, 26.1)], (200, 190, 255, 255), 4.5)     # bound grip
+    _glow_layer(img, 38, 18, 11, (190, 170, 255), 130, 3)
+    # a broad head: the big chopping bit forward, a small spike behind
+    _poly(img, [(31, 22), (40, 4), (47, 10), (46, 30), (36, 27)], (210, 200, 255, 255), (100, 80, 190, 255))
+    _poly(img, [(31, 22), (26, 14), (33, 18)], (170, 160, 230, 255), (100, 80, 190, 255), 1)
+    _line(img, [(41, 7), (45, 27)], (255, 255, 255, 220), 1.2)           # bright cutting edge
+    _circle(img, 37, 20, 1.8, (255, 255, 255, 255))                      # starstone rivet
+
+
 def _star_blade_icon(img):
     g = _canvas(48, 48)
     _line(g, [(16, 24), (46, 23)], (200, 150, 255, 200), 9)
@@ -362,7 +373,8 @@ def _star_helm_icon(img):
 
 
 art.ICON_MAKERS.update({"starstone": _starstone_icon, "starstone_pickaxe": _star_pick_icon,
-                        "star_blade": _star_blade_icon, "starstone_helm": _star_helm_icon})
+                        "star_blade": _star_blade_icon, "starstone_helm": _star_helm_icon,
+                        "star_battleaxe": _star_axe_icon})
 art_gear.HEAD["starstone_helm"] = art_gear._helmet((116, 108, 168), "helm")
 
 

@@ -13,6 +13,9 @@ test_explore.py - places to discover (explore.py): placement, loot, recipe disco
   4. Saves keep what was searched, found and learned; saves from before places existed know every recipe.
   5. Co-op: a joining player is sent the state, and a client applying it sees the same opened containers and
      known recipes.
+  6. Recipes only have to be found on Hard / Nightmare (sections 2-5 play on Hard). On Relaxed, Default and
+     Custom every recipe is known from the start, and a place with notes gives extra loot instead; loading an
+     easy-difficulty save knows everything (and keeps what it had learned).
 """
 import json
 import math
@@ -83,6 +86,8 @@ def can_walk_to_box(g, pl):
 def main_test():
     g = main.LastLight()
     g.set_visible(False)
+    hard = ("Hard", 90, 90, 3)
+    g.chosen_difficulty = lambda: hard       # sections 2-5: recipes have to be found
 
     # ---- 1 + 2. placement
     for seed in (5, 31337, 77):
@@ -226,6 +231,35 @@ def main_test():
     g.set_layer(g.me, pl.layer, (pl.x, pl.y - 150))
     g.on_draw()
     print("5. co-op: joiners get the state; clients see opened containers and known recipes")
+
+    # ---- 6. easy difficulties: every recipe known, notes become extra loot
+    assert explore.recipe_hunt(g) and not explore.known(g, next(r for r in main.RECIPES if r["item"] == "iron_sword"))
+    easy = json.loads(json.dumps(data))
+    easy["meta"]["difficulty"] = ["Default", 117, 63, 3]
+    g.players.clear()
+    g.start(save=easy)
+    st6 = explore._st(g)
+    assert not explore.recipe_hunt(g) and all(explore.known(g, r) for r in main.RECIPES), "Default save knows all"
+    assert "iron_pickaxe" in st6.known, "an easy save keeps what it had learned"
+    assert "Recipes found" not in explore.progress_text(g)
+    for name in ("Relaxed", "Default", "Custom"):
+        g.chosen_difficulty = lambda name=name: (name, 117, 63, 3)
+        g.players.clear()
+        g.start()
+        assert all(explore.known(g, r) for r in main.RECIPES), f"{name}: every recipe known from the start"
+    st6 = explore._st(g)
+    noted = next(p for p in st6.places if p.notes and not p.opened and p.layer == "over")
+    easy_loot = sum(n for _, n in explore._roll(g, noted))
+    g.difficulty = hard
+    hard_loot = sum(n for _, n in explore._roll(g, noted))
+    g.difficulty = ("Custom", 117, 63, 3)
+    assert easy_loot > hard_loot, f"notes are extra loot when recipes are known ({easy_loot} vs {hard_loot})"
+    me = g.me
+    g.set_layer(me, "over", (noted.box.position[0] + 40, noted.box.position[1]))
+    me.alive, me.health = True, 100
+    g.interact(me)
+    assert noted.opened and not st6.known, "nothing is 'learned' when every recipe is already known"
+    print("6. Relaxed / Default / Custom know every recipe; noted places give extra loot instead")
     g.close()
     print("explore checks passed")
 

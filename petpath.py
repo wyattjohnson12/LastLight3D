@@ -8,6 +8,11 @@ cliff. Now:
   * A pet still walks straight while it can (cheap, and looks natural).
   * If it bumps into something and gets no closer for a moment, it plans a route on a grid of CELL x CELL squares (A*, only around itself
     and its target) using the same collision tests as walking (main.step_body), then follows the corners.
+  * Gates: a gate is only a little wider than a pet, so a square's middle almost never lines up with the gap.
+    Squares in a short lane through each gate are tested (and walked) lined up with the gate instead, so
+    routes go through gates. Zombies don't use this file - gates still stop them (defenses.py).
+  * Walled in with no gate at all (or walled out): after failing to find a way twice (a few seconds) the pet
+    hops over one of the team's walls toward where it wants to go - never over huts, rocks, cliffs or water.
   * If there is no way to get there (a rock on the far side of a cliff), the brain is told so and picks
     something else; that target is skipped for a while (SKIP_SECONDS).
 
@@ -28,20 +33,65 @@ REPLAN_SECONDS = 6.0      # follow a route at most this long before checking for
 WAYPOINT_REACHED = 18     # px: close enough to a corner to head for the next one
 SKIP_SECONDS = 45.0       # an unreachable bush / tree / rock is ignored this long
 PLANS_PER_FRAME = 2       # at most this many searches a frame, so many stuck pets never cause a hitch
+LOOKAHEAD = 14            # px: a pet following a route heads for a point this far ahead on it
+GATE_LANE = 2             # gate lane reaches this many building squares out on each side of a gate
+GATE_REACHED = 7          # px: tighter than WAYPOINT_REACHED for the corners inside a gate lane
+HOP_AFTER_FAILS = 2       # failed searches in a row before a pet hops a wall
+HOP_KINDS = ("wood_wall", "stone_wall", "iron_wall")   # what a pet may hop over (the team's own walls)
+HOP_MAX = 150             # px: furthest hop
 
 
-def _blocked_test(game, a, blockers):
+def _gate_lanes(game, blockers, box):
+    """The lanes through the gates inside `box` (x0, y0, x1, y1): (gate x, gate y, axis), where axis "y"
+    means walls to the gate's left/right so pets cross it going up/down (and the x is lined up), "x" the
+    other way round. A lone gate with no walls beside it needs no lane."""
+    gates = getattr(game.over, "gates", None)
+    if not gates or not blockers:
+        return []
+    from settings import GRID
+    x0, y0, x1, y1 = box
+    out = []
+    for gt in gates:
+        gx, gy = gt.center_x, gt.center_y
+        if not (x0 - GRID * 3 < gx < x1 + GRID * 3 and y0 - GRID * 3 < gy < y1 + GRID * 3):
+            continue
+        side = {d: bool(arcade.get_sprites_at_point((gx + d[0] * GRID, gy + d[1] * GRID), blockers[0]))
+                for d in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        if side[(1, 0)] or side[(-1, 0)]:
+            out.append((gx, gy, "y"))
+        if side[(0, 1)] or side[(0, -1)]:
+            out.append((gx, gy, "x"))
+    return out
+
+
+def _lane_point(lanes, x, y):
+    """(x, y) moved onto a gate lane if it is in one, else None."""
+    from settings import GRID
+    for gx, gy, axis in lanes:
+        if axis == "y" and abs(x - gx) < GRID / 2 and abs(y - gy) <= GRID * (GATE_LANE + 0.5):
+            return gx, y
+        if axis == "x" and abs(y - gy) < GRID / 2 and abs(x - gx) <= GRID * (GATE_LANE + 0.5):
+            return x, gy
+    return None
+
+
+def _blocked_test(game, a, blockers, lanes=()):
     """(cell x, cell y) -> True if pet `a` can't stand in the middle of that square. Uses the pet's own hit
-    box against the same lists step_body uses (with their spatial hashes), plus cliffs / water."""
+    box against the same lists step_body uses (with their spatial hashes), plus cliffs / water. Squares in
+    a gate lane are tested lined up with the gate (see point())."""
     cache = {}
     land = bool(blockers)
     ox, oy = a.center_x, a.center_y
+
+    def point(cx, cy):
+        x, y = cx * CELL + CELL / 2, cy * CELL + CELL / 2
+        return (_lane_point(lanes, x, y) or (x, y)) if lanes else (x, y)
 
     def blocked(cx, cy):
         k = (cx, cy)
         v = cache.get(k)
         if v is None:
-            x, y = cx * CELL + CELL / 2, cy * CELL + CELL / 2
+            x, y = point(cx, cy)
             if x < 40 or y < 40 or x > game.world_size - 40 or y > game.world_size - 40:
                 v = True
             else:
@@ -58,8 +108,12 @@ def _blocked_test(game, a, blockers):
 
 
 def plan(game, a, tx, ty, blockers, slack=40):
-    """A list of (x, y) corners from pet `a` to within `slack` of (tx, ty), or None if there's no way."""
-    blocked, done = _blocked_test(game, a, blockers)
+    """A list of (x, y) corners from pet `a` to within `slack` of (tx, ty), or None if there's no way.
+    Corners inside a gate lane are (x, y, GATE_REACHED) so the pet lines up with the gap."""
+    m = MARGIN
+    lanes = _gate_lanes(game, blockers, (min(a.center_x, tx) - m, min(a.center_y, ty) - m,
+                                         max(a.center_x, tx) + m, max(a.center_y, ty) + m))
+    blocked, done = _blocked_test(game, a, blockers, lanes)
     try:
         sx, sy = int(a.center_x // CELL), int(a.center_y // CELL)
         gx, gy = int(tx // CELL), int(ty // CELL)
@@ -115,7 +169,22 @@ def plan(game, a, tx, ty, blockers, slack=40):
             cells.append(k)
             k = came[k]
         cells.reverse()
-        return _smooth(cells, blocked)
+        if not lanes:
+            return _smooth(cells, blocked)
+        # squares in a gate lane are kept as tight corners; the plain stretches between them are smoothed
+        out, run = [], [cells[0]]
+        for c in cells[1:]:
+            lp = _lane_point(lanes, c[0] * CELL + CELL / 2, c[1] * CELL + CELL / 2)
+            if lp is None:
+                run.append(c)
+                continue
+            if len(run) > 1:
+                out += _smooth(run + [c], blocked)[:-1]
+            out.append((lp[0], lp[1], GATE_REACHED))
+            run = [c]                       # the next plain stretch starts from this lane square
+        if len(run) > 1:
+            out += _smooth(run, blocked)
+        return out
     finally:
         done()
 
@@ -158,10 +227,22 @@ def steer(game, a, tx, ty, slack, dt):
     if route and getattr(a, "path_for", None) is not None and math.hypot(
             a.path_for[0] - tx, a.path_for[1] - ty) < CELL * 2:
         a.path_t = getattr(a, "path_t", 0.0) - dt
-        while route and math.hypot(route[0][0] - a.center_x, route[0][1] - a.center_y) < WAYPOINT_REACHED:
-            route.pop(0)
+        while route and math.hypot(route[0][0] - a.center_x, route[0][1] - a.center_y) < (
+                route[0][2] if len(route[0]) > 2 else WAYPOINT_REACHED):
+            a.path_from = route.pop(0)
         if route and a.path_t > 0:
-            wx, wy = route[0]
+            wx, wy = route[0][0], route[0][1]
+            fr = getattr(a, "path_from", None)
+            if fr is not None:
+                # stay on the line between corners (an 18 px "close enough" can leave a pet rubbing a
+                # wall it then never gets past): head for a point a little ahead on that line
+                fx, fy = fr[0], fr[1]
+                sx, sy = wx - fx, wy - fy
+                sl = math.hypot(sx, sy)
+                if sl > 1:
+                    t = ((a.center_x - fx) * sx + (a.center_y - fy) * sy) / (sl * sl)
+                    t = min(1.0, max(0.0, t) + LOOKAHEAD / sl)
+                    wx, wy = fx + sx * t, fy + sy * t
             wd = math.hypot(wx - a.center_x, wy - a.center_y) or 1
             return (wx - a.center_x) / wd, (wy - a.center_y) / wd
         a.path = None
@@ -208,12 +289,51 @@ def unstick(game, a, blockers):
     if route is None:
         a.path = None
         n = getattr(a, "plan_fails", 0)
+        if n + 1 >= HOP_AFTER_FAILS and hop(game, a, tx, ty, blockers):
+            a.plan_fails, a.prog = 0, None
+            return True
         a.plan_fails = n + 1
         a.plan_wait = game.flame_t + min(RETRY_SECONDS[1], RETRY_SECONDS[0] * 2 ** n)
         return False
     a.path, a.path_for, a.path_t = route, (tx, ty), REPLAN_SECONDS
+    a.path_from = (a.center_x, a.center_y)
     a.plan_fails = 0
     return True
+
+
+def hop(game, a, tx, ty, blockers):
+    """Last resort when there's no way round: hop pet `a` over one of the team's walls toward (tx, ty).
+    Only if everything it would pass over is a wall (HOP_KINDS) and it lands on clear ground, closer.
+    Returns True if it hopped."""
+    ox, oy = a.center_x, a.center_y
+    d = math.hypot(tx - ox, ty - oy)
+    if d < 1:
+        return False
+    ux, uy = (tx - ox) / d, (ty - oy) / d
+    over_wall = False
+    try:
+        step = 6
+        for i in range(1, int(HOP_MAX / step) + 1):
+            x, y = ox + ux * step * i, oy + uy * step * i
+            a.center_x, a.center_y = x, y
+            hits = arcade.check_for_collision_with_lists(a, blockers) if blockers else []
+            if any(getattr(h, "kind", None) not in HOP_KINDS for h in hits):
+                return False                      # a hut, a rock, a tree...: not hoppable
+            if game.body_blocked(a, x, y):
+                return False                      # a cliff or water
+            if hits:
+                over_wall = True
+                continue
+            if over_wall:                          # cleared the wall: land here
+                if math.hypot(tx - x, ty - y) >= d:
+                    return False
+                ox, oy = x, y
+                if hasattr(game, "burst"):
+                    game.burst(x, y, (200, 190, 160), 8, 70, layer="over")
+                return True
+        return False
+    finally:
+        a.center_x, a.center_y = ox, oy
 
 
 def skip(game, a, node):

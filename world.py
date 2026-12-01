@@ -121,6 +121,7 @@ class Animal(arcade.Sprite):
         self.attack_cd = 0.0
         self.flash = 0.0
         self.carry = {}          # what a working pet is hauling home
+        self.hauled = {}         # a hauler's running totals (wood / stone), so it gathers both evenly
         self.job_t = 0.0
         self.goal = None
         self.detour = 0.0

@@ -5,6 +5,8 @@ test_petpath.py - working pets find their way around walls (petpath.py).
 
 A hauler carrying wood is put on one side of a long wall with the Storage Bin on the other side, and must
 bring the wood home. Then a pet is walled in completely: it must give up on that trip (not freeze the game).
+Then a walled base with a gate: a hauler outside must get in through the gate to the bin, and one inside
+must get out through it. Last, a walled base with no gate: the hauler hops a wall (but never a hut).
 """
 import math
 import random
@@ -104,6 +106,95 @@ def main_test():
           f"slowest update {worst * 1000:.1f} ms)")
 
 
+def clear_storage(g):
+    for s in [s for s in g.structs.values() if s.kind == "storage"]:
+        s.remove_from_sprite_lists()
+        g.structs.pop(s.sid, None)
+
+
+def ring(g, cx, cy, r=3, gate=True, kind="stone_wall"):
+    """A square of walls (2r+1 pieces a side) round (cx, cy), with a gate in the middle of the right side."""
+    for i in range(-r, r + 1):
+        for px, py in ((cx + i * GRID, cy - r * GRID), (cx + i * GRID, cy + r * GRID),
+                       (cx - r * GRID, cy + i * GRID), (cx + r * GRID, cy + i * GRID)):
+            if any(abs(s.center_x - px) < 1 and abs(s.center_y - py) < 1 for s in g.structs.values()):
+                continue
+            g.add_structure("gate" if gate and (px, py) == (cx + r * GRID, cy) else kind, px, py)
+
+
+def hauler_kind():
+    return "boar" if "boar" in main.ANIMALS else next(k for k, v in main.ANIMALS.items() if v["job"] == "hauler")
+
+
+def gate_test():
+    g = fresh(main.LastLight())
+    me = g.me
+    # 1. into a walled base through its gate (the pet starts on the far side from the gate)
+    x0, y0 = open_spot(g)
+    clear_storage(g)
+    cx, cy = x0 + 450, y0 + 350
+    ring(g, cx, cy)
+    g.add_structure("storage", cx, cy)
+    me.position = (cx, cy - 400)
+    a = make_pet(g, hauler_kind(), x0 + 60, y0 + 350, me)
+    a.carry, a.goal = {"wood": 5}, "home"
+    done, worst = run(g, a, 40, lambda: not a.carry)
+    assert done, f"pet never got in through the gate (stuck at {a.position})"
+    print(f"ok: hauler got into a walled base through its gate  (slowest update {worst * 1000:.1f} ms)")
+    a.remove_from_sprite_lists()
+
+    # 2. out of a walled base through its gate (bin outside, on the side away from the gate)
+    x0, y0 = open_spot(g)
+    clear_storage(g)
+    cx, cy = x0 + 600, y0 + 350
+    ring(g, cx, cy)
+    g.add_structure("storage", x0 + 80, y0 + 350)
+    me.position = (x0 + 300, y0 + 680)
+    b = make_pet(g, hauler_kind(), cx, cy, me)
+    b.carry, b.goal = {"stone": 3}, "home"
+    done, worst = run(g, b, 40, lambda: not b.carry)
+    assert done, f"pet never got out through the gate (stuck at {b.position})"
+    assert math.hypot(b.center_x - cx, b.center_y - cy) > 3 * GRID, "pet got out some other way?"
+    print(f"ok: hauler got out of a walled base through its gate  (slowest update {worst * 1000:.1f} ms)")
+    b.remove_from_sprite_lists()
+
+
+def no_gate_test():
+    g = fresh(main.LastLight())
+    me = g.me
+    # no gate at all: after a few seconds of finding no way, the pet hops a wall
+    x0, y0 = open_spot(g)
+    clear_storage(g)
+    cx, cy = x0 + 450, y0 + 350
+    ring(g, cx, cy, gate=False)
+    g.add_structure("storage", cx, cy)
+    me.position = (cx, cy - 400)
+    a = make_pet(g, hauler_kind(), x0 + 60, y0 + 350, me)
+    a.carry, a.goal = {"wood": 5}, "home"
+    t0 = g.flame_t
+    done, worst = run(g, a, 40, lambda: not a.carry)
+    assert done, f"pet never hopped into a gateless base (stuck at {a.position})"
+    took = g.flame_t - t0
+    print(f"ok: hauler hopped a wall into a base with no gate after {took:.1f} s  (slowest update {worst * 1000:.1f} ms)")
+    a.remove_from_sprite_lists()
+
+    # huts are not walls: ringed by huts, it must not hop them
+    x0, y0 = open_spot(g, 900, 900)
+    clear_storage(g)
+    cx, cy = x0 + 450, y0 + 450
+    for i in range(-2, 3):
+        for px, py in ((cx + i * 80, cy - 160), (cx + i * 80, cy + 160), (cx - 160, cy + i * 80), (cx + 160, cy + i * 80)):
+            if not any(abs(s.center_x - px) < 1 and abs(s.center_y - py) < 1 for s in g.structs.values()):
+                g.add_structure("hut", px, py)
+    import petpath
+    b = make_pet(g, hauler_kind(), cx, cy, me)
+    assert not petpath.hop(g, b, x0 - 200, cy, [g.over.solid, g.over.huts]), "a pet hopped over a hut"
+    assert (b.center_x, b.center_y) == (cx, cy), "a failed hop moved the pet"
+    print("ok: pets never hop huts")
+
+
 if __name__ == "__main__":
     main_test()
+    gate_test()
+    no_gate_test()
     print("all pet path tests passed")

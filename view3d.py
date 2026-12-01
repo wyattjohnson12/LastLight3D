@@ -22,6 +22,7 @@ Two small custom shaders do the work, fed by the same arcade SpriteLists the 2D 
 so there is no second copy of the world to keep in sync.
 """
 import math
+import sys
 import time
 from array import array
 
@@ -30,6 +31,7 @@ from arcade.gl import BufferDescription
 from pyglet import gl
 from pyglet.math import Mat4, Vec3
 
+import buildfx
 import fx3d
 import lighting3d
 import models3d
@@ -62,7 +64,8 @@ CULL_FP_FAR = 3200               # first person: how far you can see trees and r
 CULL_FP_SMALL = 1100             # first person: small props (flowers, crates, rocks...) - each kind is a draw call
 CULL_SMALL_SIZE = 64             # a sprite narrower than this (px) counts as a small prop
 CULL_FP_COS = math.cos(math.radians(95))   # first person: a cone much wider than the view (it's ~48 each side)
-MESH_BUILDS = ("campfire", "brazier", "workbench", "storage", "arrow_turret", "furnace", "lantern", "gate")
+MESH_BUILDS = ("campfire", "brazier", "workbench", "storage", "arrow_turret", "gatling_turret", "furnace", "lantern",
+               "gate", "anvil")
 NUDGE_FLAG = 1000.0            # sprite.depth >= this means "draw a bit in front" (beehives in trees)
 
 # =========================================================================== shaders
@@ -1091,15 +1094,22 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
                 self.mesh(lst, name)
 
     # ------------------------------------------------------------------ 3D blocks
-    def _box(self, out, x0, y0, x1, y1, h, col, faces, ground=None, pattern=0):
+    def _box(self, out, x0, y0, x1, y1, h, col, faces, ground=None, pattern=0, rot=0.0):
         """Side faces of a block (the top is the sprite, drawn flat at height h), for WALL_VS / WALL_FS:
         position, normal, colour + pattern, height 0..1 per vertex - the shader does all the shading.
         ground(x, y): HILLS - the bottom follows the ground at each corner, the top sits level h above the
-        ground under the centre (the flat shader puts the top sprite there too)."""
+        ground under the centre (the flat shader puts the top sprite there too).
+        rot: the block is turned this many degrees (counter-clockwise) about its centre (buildline.py)."""
         rgbp = tuple(c / 255 for c in col) + (float(pattern),)
-        top_z = h + (ground((x0 + x1) / 2, (y0 + y1) / 2) if ground else 0.0)
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        top_z = h + (ground(mx, my) if ground else 0.0)
+        ca, sa = (math.cos(math.radians(rot)), math.sin(math.radians(rot))) if rot else (1.0, 0.0)
 
         def quad(a, bb, c, d, nrm):
+            if rot:
+                a, bb, c, d = [(mx + (px - mx) * ca - (py - my) * sa, my + (px - mx) * sa + (py - my) * ca, pz)
+                               for px, py, pz in (a, bb, c, d)]
+                nrm = (nrm[0] * ca - nrm[1] * sa, nrm[0] * sa + nrm[1] * ca, nrm[2])
             for (px, py, pz) in (a, bb, c, a, c, d):
                 if ground:
                     out.extend((px, py, top_z if pz > 0 else ground(px, py) - 4.0))
@@ -1161,9 +1171,10 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
         return geo
 
     def _built_walls(self, L):
-        walls = [s for s in L.builds if getattr(s, "kind", "") in WALL_KINDS]
+        walls = [s for s in L.builds if getattr(s, "kind", "") in WALL_KINDS
+                 and not buildfx.rising(self, s)]      # (a wall still going up is drawn by buildfx)
         hg = self.hill_grid(L.name)
-        sig = (id(hg),) + tuple((id(s), s.center_x, s.center_y) for s in walls)
+        sig = (id(hg),) + tuple((id(s), s.center_x, s.center_y, s.angle) for s in walls)
         if self._wall_sig.get(L.name) != sig:
             self._wall_sig[L.name] = sig
             out = []
@@ -1172,7 +1183,7 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
                 hw, hh = s.width / 2, s.height / 2
                 self._box(out, s.center_x - hw, s.center_y - hh, s.center_x + hw, s.center_y + hh,
                           BUILD_WALL_HEIGHT, WALL_SIDES[s.kind], "sewn", hg.at if hg is not None else None,
-                          WALL_PATTERN.get(s.kind, 0))
+                          WALL_PATTERN.get(s.kind, 0), -s.angle)
             self._wall_geo[L.name] = self._block_geo(out)
         return self._wall_geo.get(L.name)
 
@@ -1248,6 +1259,7 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
         self._cull_frame()           # only draw trees, rocks, bushes and buildings that could be on screen
         self._trees(L, view)
         cave_geo = self._cave_walls(L) if vl != "over" else None   # any underground layer
+        buildfx.expire(self)      # buildfx.py: buildings done growing show for real again (before drawing)
         built_geo = self._built_walls(L)
         self.fx_tick()               # fx3d.py: particles move once per frame (not once per split view)
         self._m3_init()
@@ -1359,8 +1371,9 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
         my_hut = self.me.in_hut if self.me else None
         for hsp in L.huts:
             inside = hsp is my_hut or any(p.in_hut is hsp for p in self.players.values())
-            hsp.alpha = 110 if inside else 255
+            hsp.alpha = 0 if buildfx.rising(self, hsp) else 110 if inside else 255
         self.mesh(L.huts, "hut")
+        buildfx.draw(self, L, sys.modules[__name__])     # buildfx.py: new buildings growing up out of the ground
         self.draw_kinds(L.trees, getattr(self, "nodes_ver", 0))
         self.mesh_batch(True)        # the plug-ins' props: one draw call for all of them
         try:
@@ -1377,9 +1390,13 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
                 item, ghost, ok = pl
                 ghost.alpha = 150
                 ghost.color = (150, 255, 150) if ok else (255, 110, 110)
+                buildfx.footprint(self, ghost, ok)      # buildfx.py: the outline of the spot it will take
+                self._place_why = None if ok else ghost.why     # (ui.py's hint line says why not)
                 self._ghost3d.clear()
                 self._ghost3d.append(ghost)
-                if item in MESH_BUILDS or item == "hut":
+                if item in WALL_KINDS:
+                    buildfx.ghost_wall(self, L, sys.modules[__name__], ghost, ok)    # a real block, tinted
+                elif item in MESH_BUILDS or item == "hut":
                     self.mesh(self._ghost3d, item, cut=0.05)
                     sh = shapes3d.SHAPES[item]
                     if sh.card_lift is not None:

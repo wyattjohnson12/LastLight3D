@@ -148,8 +148,13 @@ class TerrainMap:
         self.rng = random.Random(f"{layout.seed}:meadow:land")
         self.rivers, self.lakes, self.fords, self.bridges, self.roads, self.cliffs = [], [], [], [], [], []
         self.cliff_h = {}                             # cell -> wall height (px)
+        self.clearings = []                           # random maps: (x, y, r) kept free for a place to discover
         self.pond0 = self._spawn_pond()
-        self._make_rivers()
+        if layout.version == biomes.RANDOM:
+            import randmap
+            randmap.make_rivers(self)         # random maps: rivers run downhill to the map edge
+        else:
+            self._make_rivers()
         self._paint_water()
         self._make_fords()
         self._make_roads()
@@ -342,41 +347,57 @@ class TerrainMap:
     def _make_roads(self):
         lay = self.layout
         cx, cy = lay.centre
-        N, F = self.N, self.flags
         for name in lay.ring:
             tx, ty = lay.centres[name]
             a = math.atan2(ty - cy, tx - cx)
             start = (cx + math.cos(a) * 150, cy + math.sin(a) * 150)
             mid = ((start[0] + tx) / 2, (start[1] + ty) / 2)
             way = [start, mid, (tx - math.cos(a) * 170, ty - math.sin(a) * 170)]
-            pts = _resample(_meander(_resample(way, 30.0), biomes.seed_int(lay.seed, "road-" + name), 120, 520), 16.0)
-            # bend round the pond next to spawn
-            px, py = self.pond0
-            out = []
-            for x, y in pts:
-                d = math.hypot(x - px, y - py)
-                if d < 175:
-                    k = 175 / max(d, 1.0)
-                    x, y = px + (x - px) * k, py + (y - py) * k
-                out.append((x, y))
-            pts = _resample(out, 16.0)
-            self.roads.append((name, pts))
-            # bridges where it crosses water
-            run = []
-            for i, p in enumerate(pts + [None]):
-                wet = p is not None and self.edge_at(*p) < 6
-                if wet:
-                    run.append(i)
-                elif run:
-                    self._bridge(pts, run[0], run[-1])
-                    run = []
-            for x, y in pts:
-                R = ROAD_HALF + 4
-                for ix in range(max(0, int((x - R) // C)), min(N, int((x + R) // C) + 1)):
-                    for iy in range(max(0, int((y - R) // C)), min(N, int((y + R) // C) + 1)):
-                        if math.hypot(ix * C + C / 2 - x, iy * C + C / 2 - y) < R:
-                            k = iy * N + ix
-                            F[k] |= ROAD | KEEP
+            self._add_road(name, way, "road-" + name)
+        if lay.version == biomes.RANDOM:
+            import randmap
+            for name, way in randmap.spur_ways(self):     # side roads to the places to discover
+                self._add_road(name, way, "road-" + name)
+            self.clearings = [(x, y, randmap.CLEARING) for _, x, y in lay.spots]
+
+    def in_clearing(self, x, y):
+        for cx, cy, r in self.clearings:
+            if (x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r:
+                return True
+        return False
+
+    def _add_road(self, name, way, sname):
+        """A worn dirt road along `way` (meandering), bridged where it crosses water."""
+        lay = self.layout
+        N, F = self.N, self.flags
+        pts = _resample(_meander(_resample(way, 30.0), biomes.seed_int(lay.seed, sname), 120, 520), 16.0)
+        # bend round the pond next to spawn
+        px, py = self.pond0
+        out = []
+        for x, y in pts:
+            d = math.hypot(x - px, y - py)
+            if d < 175:
+                k = 175 / max(d, 1.0)
+                x, y = px + (x - px) * k, py + (y - py) * k
+            out.append((x, y))
+        pts = _resample(out, 16.0)
+        self.roads.append((name, pts))
+        # bridges where it crosses water
+        run = []
+        for i, p in enumerate(pts + [None]):
+            wet = p is not None and self.edge_at(*p) < 6
+            if wet:
+                run.append(i)
+            elif run:
+                self._bridge(pts, run[0], run[-1])
+                run = []
+        for x, y in pts:
+            R = ROAD_HALF + 4
+            for ix in range(max(0, int((x - R) // C)), min(N, int((x + R) // C) + 1)):
+                for iy in range(max(0, int((y - R) // C)), min(N, int((y + R) // C) + 1)):
+                    if math.hypot(ix * C + C / 2 - x, iy * C + C / 2 - y) < R:
+                        k = iy * N + ix
+                        F[k] |= ROAD | KEEP
 
     def _bridge(self, pts, i0, i1):
         """A wooden bridge carrying a road over the water between road points i0..i1."""

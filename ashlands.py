@@ -16,7 +16,7 @@ What's here (worldgen 2 maps only - old saves never see any of it):
     and health - unless you wear a Mire Mask or the Ember Crown.
   * New gear: EMBER CROWN (head) and OBSIDIAN PLATE (body), made from the Inferno Colossus's Ember Hearts -
     the best armor in the game, and fire-proof (each piece halves lava / burning, both together = immune).
-    Sulfur Fire Pots (sulfur + ember + stone = 3 fire pots, crafted anywhere).
+    Sulfur Fire Pots (sulfur + ember + stone + fiber = 1 fire pot, crafted anywhere).
 
 Co-op / determinism: everything on the map is built from gen.rng (every computer builds the same Ashlands),
 hazard damage runs on the host (player_tick / update), and the looks (particles, storm haze, glows) are
@@ -99,7 +99,7 @@ for _b in ("forest", "mire"):              # wildlife tables that say nothing ab
 CRAFT_TABS["Armor"].append(R("ember_crown", {"obsidian": 3, "ember_heart": 1, "ember": 4, "iron_ingot": 2}, "workbench"))
 CRAFT_TABS["Armor"].append(R("obsidian_plate", {"obsidian": 6, "ember_heart": 1, "beetle_shell": 4, "iron_ingot": 3},
                              "workbench"))
-CRAFT_TABS["Supplies"].append(R("fire_pot", {"sulfur": 1, "ember": 1, "stone": 1}, n=3))
+CRAFT_TABS["Supplies"].append(R("fire_pot", {"sulfur": 1, "ember": 1, "stone": 1, "fiber": 1}))
 RECIPES[:] = [r for tab in CRAFT_TABS.values() for r in tab]   # same list object, crafting indexes in tab order
 
 

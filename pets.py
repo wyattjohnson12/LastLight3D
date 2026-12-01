@@ -29,6 +29,33 @@ def clean_name(text):
 class Pets:
     pet_rename = None      # the pet being renamed (its aid) while you type
     rename_text = ""
+    # The menu's tabs: (key, label). Each tab other than "pets" draws with self.draw_<key>_tab(l, b, pw, ph)
+    # and takes clicks with self.click_<key>_tab(x, y) - add a tab by adding a row here and those two methods.
+    MENU_TABS = [("pets", "Pets"), ("defenses", "Defenses"), ("hotbars", "Hotbars")]
+    menu_tab = "pets"
+
+    # ------------------------------------------------------------------ the menu's tab bar
+    def menu_tab_widgets(self):
+        l, b, pw, ph = self.pets_layout()
+        return [((l + 20 + i * 126, l + 140 + i * 126, b + ph - 50, b + ph - 16), key, label)
+                for i, (key, label) in enumerate(self.MENU_TABS)]
+
+    def switch_menu_tab(self, step):
+        keys = [k for k, _ in self.MENU_TABS]
+        i = keys.index(self.menu_tab) if self.menu_tab in keys else 0
+        self.menu_tab = keys[(i + step) % len(keys)]
+        self.pet_rename = None
+
+    def draw_menu_tabs(self):
+        mx, my = self.mouse_screen
+        for (rl, rr, rb, rt), key, label in self.menu_tab_widgets():
+            on = key == self.menu_tab
+            hover = rl < mx < rr and rb < my < rt
+            arcade.draw_lrbt_rectangle_filled(rl, rr, rb, rt, (255, 214, 140, 110) if on else
+                                              (70, 78, 90, 230) if hover else (40, 46, 56, 230))
+            arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (255, 214, 140) if on else (255, 255, 255, 50), 1)
+            self.txt(f"mtab{key}", label, (rl + rr) / 2, rb + 11, (255, 255, 255) if on else (200, 200, 200), 14,
+                     anchor_x="center", bold=on)
 
     # ------------------------------------------------------------------ who's whose
     def my_pets(self, p=None):
@@ -76,6 +103,21 @@ class Pets:
             pet.armor = item or None
             if item:
                 self.say(f"{self.pet_name(pet)} is wearing {ITEMS[item]['name']}.", 2, to=p)
+        elif a == "petfree":
+            self.release_pet(p, pet)
+
+    def release_pet(self, p, pet):
+        """Your pet goes back to the wild. Its armor and whatever it was hauling go into your backpack."""
+        name = self.pet_name(pet)
+        if pet.armor:
+            self.give(p, pet.armor)
+        for k, v in pet.carry.items():
+            self.give(p, k, v)
+        pet.owner, pet.mode, pet.goal, pet.aggro = -1, "follow", None, None
+        pet.armor, pet.name, pet.carry, pet.hauled = None, "", {}, {}
+        self.glog("released", who=p.name, what=pet.kind)
+        self.burst(pet.center_x, pet.center_y, (200, 220, 255), 12, 90)
+        self.say(f"{name} wanders back into the wild.", 3, to=p)
 
     def hurt_pet(self, a, dmg):
         """A zombie bit a pet: its armor soaks part of it."""
@@ -122,11 +164,13 @@ class Pets:
             top = self.pet_row_top(i)
             x = l + 370
             for j, mode in enumerate(PET_MODES):
-                out.append(((x + j * 80, x + j * 80 + 74, top - 44, top - 14), "mode", (a.aid, mode),
+                out.append(((x + j * 74, x + j * 74 + 70, top - 44, top - 14), "mode", (a.aid, mode),
                             mode.capitalize(), a.mode == mode))
-            out.append(((l + 612, l + 692, top - 44, top - 14), "rename", a.aid, "Rename", self.pet_rename == a.aid))
-            out.append(((l + 698, l + 778, top - 44, top - 14), "random", a.aid, "Random", False))
-            ax = l + 792
+            out.append(((l + 594, l + 664, top - 44, top - 14), "rename", a.aid, "Rename", self.pet_rename == a.aid))
+            out.append(((l + 668, l + 738, top - 44, top - 14), "random", a.aid, "Random", False))
+            sure = self.scrap_armed(("pet", a.aid))          # scrap.py: pressed once already
+            out.append(((l + 742, l + 812, top - 44, top - 14), "free", a.aid, "Sure?" if sure else "Release", sure))
+            ax = l + 822
             if a.armor:
                 out.append(((ax, ax + 44, top - 52, top - 8), "takeoff", a.aid, a.armor, False))
             for j, item in enumerate(k for k in PET_ARMOR if me.inv.get(k)):
@@ -143,10 +187,17 @@ class Pets:
         arcade.draw_lrbt_rectangle_filled(0, W, 0, H, (0, 0, 0, 150))
         l, b, pw, ph = self.pets_layout()
         self.panel(l, l + pw, b, b + ph, 238)
-        pets = self.my_pets()
-        self.txt("pt1", f"YOUR PETS   {len(pets)}/{MAX_PETS}", l + 24, b + ph - 40, (255, 230, 170), 18, bold=True)
-        close = "Y / B close" if self.use_pad else "P / ESC close"
+        self.draw_menu_tabs()
+        close = "LT / RT tabs    Y / B close" if self.use_pad else "LEFT / RIGHT tabs    P / ESC close"
         self.txt("pt2", close, l + pw - 24, b + ph - 38, (170, 170, 170), 11, anchor_x="right")
+        if self.menu_tab != "pets":
+            getattr(self, f"draw_{self.menu_tab}_tab")(l, b, pw, ph)
+            if self.use_pad:
+                self.draw_pad_cursor()
+            return
+        pets = self.my_pets()
+        tabs_r = l + 20 + len(self.MENU_TABS) * 126 + 10
+        self.txt("pt1", f"YOUR PETS   {len(pets)}/{MAX_PETS}", tabs_r, b + ph - 40, (255, 230, 170), 16, bold=True)
         mx, my = self.mouse_screen
         if not pets:
             foods = ", ".join(f"{k} ({ITEMS[v['tame']]['name'].lower()})" for k, v in ANIMALS.items() if v["tame"])
@@ -192,6 +243,15 @@ class Pets:
                     tip = (f"Take off {ITEMS[label]['name']} (back to your backpack)" if what == "takeoff"
                            else f"Put on {ITEMS[label]['name']}: {ITEMS[label]['desc']}")
                 continue
+            if what == "free":                  # Release: reddish, so it isn't pressed by mistake
+                arcade.draw_lrbt_rectangle_filled(rl, rr, rb, rt, (190, 60, 50, 240) if on else
+                                                  (110, 60, 60, 230) if hover else (64, 44, 48, 230))
+                arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (255, 150, 130, 150), 1)
+                self.txt(f"pbfree{rl:.0f}{rb:.0f}", label, (rl + rr) / 2, rb + 10, (255, 230, 220), 11,
+                         anchor_x="center", bold=on)
+                if hover:
+                    tip = "Release this pet back to the wild (press twice). Its armor comes back to you."
+                continue
             arcade.draw_lrbt_rectangle_filled(rl, rr, rb, rt, (255, 214, 140, 90) if on else
                                               (70, 78, 90, 230) if hover else (44, 50, 60, 230))
             arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (255, 214, 140) if on else (255, 255, 255, 50), 1)
@@ -205,8 +265,8 @@ class Pets:
             arcade.draw_lrbt_rectangle_filled(l + pw - 12, l + pw - 6, bot, top, (34, 40, 48, 220))
             arcade.draw_lrbt_rectangle_filled(l + pw - 12, l + pw - 6, t0 - th, t0, (255, 214, 140, 210))
             how = "right stick" if self.use_pad else "wheel / UP DOWN"
-            self.txt("pt_more", f"pets {first + 1}-{first + self.PET_ROWS} of {n}  ({how})", l + pw - 140,
-                     b + ph - 38, (255, 214, 140), 10, anchor_x="right")
+            self.txt("pt_more", f"pets {first + 1}-{first + self.PET_ROWS} of {n}  ({how})", l + pw - 24,
+                     b + ph - 62, (255, 214, 140), 10, anchor_x="right")
         if pets:
             self.txt("pt_all", "ALL PETS:", l + 24, b + 28, (255, 230, 170), 13, bold=True)
         armor_have = sum(me.inv.get(k, 0) for k in PET_ARMOR)
@@ -221,6 +281,13 @@ class Pets:
     def click_pets(self, x, y):
         if self.pet_rename is not None:
             self.click_name_keyboard(x, y)
+            return
+        for (rl, rr, rb, rt), key, label in self.menu_tab_widgets():
+            if rl < x < rr and rb < y < rt:
+                self.menu_tab = key
+                return
+        if self.menu_tab != "pets":
+            getattr(self, f"click_{self.menu_tab}_tab")(x, y)
             return
         for (rl, rr, rb, rt), what, data, label, on in self.pet_widgets():
             if not (rl < x < rr and rb < y < rt):
@@ -239,6 +306,15 @@ class Pets:
                 self.action("petarmor", aid=data[0], item=data[1])
             elif what == "all":
                 self.action("petsall", mode=data)
+            elif what == "free":                     # press twice: the pet goes back to the wild
+                if self.scrap_armed(("pet", data)):
+                    self.disarm_scrap()
+                    self.action("petfree", aid=data)
+                else:
+                    pet = next((a for a in self.my_pets() if a.aid == data), None)
+                    self.arm_scrap(("pet", data))
+                    self.say(f"Release {self.pet_name(pet) if pet else 'this pet'} back to the wild?  "
+                             "Press Release again to confirm.", SCRAP_CONFIRM_T, to=self.me)
             return
 
     def toggle_pets(self, open_=None):
@@ -260,7 +336,9 @@ class Pets:
     def finish_rename(self, save):
         if save and self.pet_rename is not None:
             name = clean_name(self.rename_text)
-            if name:
+            if name and isinstance(self.pet_rename, tuple):      # ("hb", i): naming a hotbar (hotbars.py)
+                self.action("hb", op="rename", i=self.pet_rename[1], name=name)
+            elif name:
                 self.action("petname", aid=self.pet_rename, name=name)
         self.pet_rename = None
 

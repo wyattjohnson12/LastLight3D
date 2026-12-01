@@ -1,5 +1,5 @@
 """
-art_defenses.py - painted art for the base defenses: Arrow Turret, Gate and Lantern.
+art_defenses.py - painted art for the base defenses: Arrow Turret, Gatling Turret, Gate and Lantern.
 
 Importing this module registers them with art.icon() (the same picture is the hotbar icon and the
 upright cut-out you see in the 3D world). Same painted style as art.py: drawn at 3x and scaled down.
@@ -63,6 +63,49 @@ def turret(left=False):
     return _tex("build_arrow_turret", _turret_img, _hb(18, 18))
 
 
+# --------------------------------------------------------------------------- gatling turret
+def _gatling_img():
+    """A low iron-banded stone base with a seat, a crank and a fat drum of four loaded crossbow
+    bolts on a swivel (pointing right) - heavier and darker than the Arrow Turret."""
+    rnd = random.Random(33)
+    w = h = 56
+    img = _canvas(w, h)
+    # stone footing with an iron band
+    _rrect(img, (7, 38, 49, 55), 3, (104, 102, 98, 255), (54, 52, 50, 255), 1.2)
+    x = 8
+    while x < 47:
+        bw = rnd.uniform(7, 10)
+        col = rnd.choice([(140, 136, 128), (122, 120, 114), (150, 144, 134)])
+        _rrect(img, (x, 40, min(48, x + bw), 47), 1.5, col + (255,), _shade(col, 0.55) + (255,), 0.6)
+        x += bw + 1
+    _rrect(img, (7, 47.5, 49, 50.5), 1, IRON + (255,), IRON_DARK + (255,), 0.8)
+    # gunner's seat at the back and the iron post
+    _rrect(img, (6, 27, 15, 31), 1.5, (118, 80, 46, 255), WOOD_DARK + (255,), 0.9)
+    _rrect(img, (9, 31, 12, 39), 1, WOOD + (255,), WOOD_DARK + (255,), 0.8)
+    _rrect(img, (22, 24, 30, 39), 1.5, IRON_DARK + (255,), (30, 30, 34, 255), 0.9)
+    # the drum: a stack of four bows and bolts
+    _rrect(img, (16, 12, 42, 26), 3, (92, 96, 108, 255), (36, 36, 42, 255), 1.1)
+    for k, yy in enumerate((14.5, 17.5, 20.5, 23.5)):
+        _line(img, [(20, yy), (53, yy)], (214, 180, 120, 255), 1.1)
+        _poly(img, [(51, yy - 1.6), (55, yy), (51, yy + 1.6)], (210, 214, 224, 255), IRON_DARK + (255,), 0.5)
+    _line(img, [(40, 7), (45, 19), (40, 31)], IRON_DARK + (255,), 2.8)       # one wide bow across the drum
+    _line(img, [(40, 8), (44, 19), (40, 30)], IRON + (255,), 1.3)
+    for yy in (13, 25):                                                     # bands around the drum
+        _line(img, [(17, yy), (41, yy)], (190, 160, 90, 255), 0.9)
+    # the crank on the side
+    _circle(img, 18, 19, 3.2, IRON_DARK + (255,))
+    _circle(img, 18, 19, 1.4, IRON + (255,))
+    _line(img, [(18, 19), (12, 12)], IRON_DARK + (255,), 1.6)
+    _ball(img, (9.5, 9.5, 14, 14), (150, 104, 62, 255))
+    return _finish(img, w, h)
+
+
+def gatling(left=False):
+    if left:
+        return _tex("build_gatling_turret_left", lambda: ImageOps.mirror(_gatling_img()), _hb(19, 19))
+    return _tex("build_gatling_turret", _gatling_img, _hb(19, 19))
+
+
 # --------------------------------------------------------------------------- gate
 def _gate_img():
     """A plank gate between two posts, with iron hinges - a bit lower than a wall so it reads as a door."""
@@ -114,12 +157,14 @@ def lantern():
     return _tex("build_lantern", _lantern_img, _hb(8, 8))
 
 
-art.STRUCTURE_ICONS.update({"arrow_turret": turret, "gate": gate, "lantern": lantern})
+art.STRUCTURE_ICONS.update({"arrow_turret": turret, "gatling_turret": gatling, "gate": gate, "lantern": lantern})
 
 
 def all_textures():
     """Make sure every texture exists (used by --export-art)."""
     turret()
     turret(True)
+    gatling()
+    gatling(True)
     gate()
     lantern()

@@ -8,8 +8,9 @@ boat in the Mire). Each has one container to search (E / controller B) with a on
 the further it is from the spawn and in the harsher biomes. Some places are guarded (zombies hiding in the
 shade burst out when you open it, wolves come back to their trapper's hut, a golem guards the cave camp).
 
-Recipe discovery: the recipes in LOCKED_ORDER (mid-tier gear and defences - never the basics you need for
-the first nights) are unknown at the start. Notes, manuals and blueprints in the places teach them, and every
+Recipe discovery (only on RECIPE_HUNT_DIFFICULTIES - Hard and Nightmare; on the others every recipe is known
+and places that hold notes give extra loot instead): the recipes in LOCKED_ORDER (mid-tier gear and defences -
+never the basics you need for the first nights) are unknown at the start. Notes, manuals and blueprints in the places teach them, and every
 locked recipe is put in at least MIN_COPIES places of every world (by construction, from the seed). A recipe
 that can't be placed twice (a crowded map) simply starts known. Known recipes are shared by the whole team.
 
@@ -52,6 +53,7 @@ import arcade
 import art
 import art_explore as AE
 import biomes
+import journal as JR
 import shapes3d as S3
 from settings import *
 from world import Animal, dist
@@ -426,6 +428,7 @@ class State:
         self.patches = {}                   # layer -> SpriteList of flat ground patches
         self.locked = set()                 # recipes this world gates behind discovery
         self.known = set()                  # ...of which the team has found these
+        self.journal = []                   # journal.py: what the team got / learned at each place, newest first
         self.where = {}                     # recipe -> place type keys that hold it (the crafting hint)
         self.guards = []                    # zombies that hide in the shade by day
         self.seen_players = set()
@@ -557,7 +560,9 @@ def _surface_ok(gen, st, t, p, angle, rng, pool=True):
             if (i * i + j * j) * step * step > (r + 10) ** 2:
                 continue
             qx, qy = x + i * step, y + j * step
-            if biomes.keepout(lay, qx, qy) or game.terrain_blocked(qx, qy) or game.terrain_water(qx, qy):
+            if biomes.keepout(lay, qx, qy) and not (gen.clearing_ok and gen.clearing_ok(qx, qy)):
+                return False
+            if game.terrain_blocked(qx, qy) or game.terrain_water(qx, qy):
                 return False
             if bog is not None and bog((qx, qy)):
                 return False
@@ -576,6 +581,7 @@ def gen_surface(gen):
     for gx in range(2, int(gen.size // G) - 1):
         for gy in range(2, int(gen.size // G) - 1):
             cells.setdefault(lay.biome_at(gx * G + G / 2, gy * G + G / 2), []).append((gx, gy))
+    spots = list(getattr(lay, "spots", ()))     # random maps (randmap.py): side roads end at these
     for t in TYPES:
         rng = random.Random(f"{gen.seed}:explore:{t.key}")
         idx = 0
@@ -584,6 +590,23 @@ def gen_surface(gen):
             if not pool_cells:
                 continue
             placed = 0
+            for spot in [s for s in spots if s[0] == biome]:     # a road's end first
+                if placed >= count:
+                    break
+                import randmap
+                gen.clearing_ok = lambda x, y: randmap.clearing_only(lay, x, y)    # its clearing is for it
+                for _ in range(8):
+                    angle = rng.uniform(0, math.tau)
+                    p = (spot[1] + rng.uniform(-30, 30), spot[2] + rng.uniform(-30, 30))
+                    if lay.biome_at(*p) == biome and _surface_ok(gen, st, t, p, angle, rng):
+                        pl = Place(t, idx, p[0], p[1], "over", angle, _tier(lay, p[0], p[1], biome), biome)
+                        idx += 1
+                        placed += 1
+                        st.places.append(pl)
+                        _build(gen, st, pl)
+                        spots.remove(spot)
+                        break
+                gen.clearing_ok = None
             for _ in range(count * 1000):
                 if placed >= count:
                     break
@@ -678,10 +701,16 @@ def _assign_notes(st, seed):
 
 
 # =========================================================================== recipes (every computer)
+def recipe_hunt(game):
+    """Do locked recipes have to be found on this difficulty? (Hard / Nightmare; clients get it from the host)"""
+    diff = getattr(game, "difficulty", None)
+    return bool(diff) and diff[0] in RECIPE_HUNT_DIFFICULTIES
+
+
 def known(game, rec):
     """May this recipe be crafted (i.e. is it not still waiting to be found)?"""
     st = _st(game)
-    return st is None or rec["item"] not in st.locked or rec["item"] in st.known
+    return st is None or not recipe_hunt(game) or rec["item"] not in st.locked or rec["item"] in st.known
 
 
 def where_hint(game, item):
@@ -738,6 +767,10 @@ def _roll(game, pl):
         pick(t.rare)
     if rng.random() < 0.15 * pl.tier:
         pick(t.rare)
+    if pl.notes and not recipe_hunt(game):    # every recipe is known: its notes are a bonus stash instead
+        for _ in pl.notes:
+            pick(t.rare or t.loot)
+        pick(t.loot)
     return sorted(got.items())
 
 
@@ -809,17 +842,26 @@ def open_near(game, p):
         game.popup(f"+{n} {ITEMS[item]['name']}", bx, by + 30 + i * 18, (255, 236, 170), to=p, layer=pl.layer)
     game.burst(bx, by, (255, 220, 140), 14, 110, layer=pl.layer)
     game.play("pickup", 0.35, at=(bx, by), layer=pl.layer)
-    new = [r for r in pl.notes if r in st.locked and r not in st.known]
+    hunt = recipe_hunt(game)
+    new = [r for r in pl.notes if r in st.locked and r not in st.known] if hunt else []
     st.known.update(new)
+    game.glog("search", who=p.name, place=pl.type.key, tier=round(pl.tier, 2),
+              loot={i: n for i, n in loot}, learned=list(new))
+    JR.add(st.journal, JR.make_entry(getattr(game, "day", 1), JR.place_name(pl.type.title), _area(game, pl),
+                                     p.name, loot, new))
     what = ", ".join(f"{n} {ITEMS[i]['name']}" for i, n in loot) or "nothing useful"
     if new:
         names = " and ".join(f"the {ITEMS[r]['name']}" for r in new)
-        game.say(f"{pl.type.note}: {p.name} learned {names}! (the whole team can craft it now)", 7)
+        msg = f"{pl.type.note}: {p.name} learned {names}! (the whole team can craft it now)"
+        game.say(msg, 10)
+        if loot:
+            game.say(msg, 10, to=p, loot=loot)    # the searcher also sees what they got
         game.play("win", 0.4)
-    elif pl.notes:
-        game.say(f"You searched the {pl.type.box_name}: {what}.  {pl.type.note} - nothing you don't know.", 5, to=p)
+    elif pl.notes and hunt:
+        game.say(f"You searched the {pl.type.box_name}: {what}.  {pl.type.note} - nothing you don't know.", 10,
+                 to=p, loot=loot)
     else:
-        game.say(f"You searched the {pl.type.box_name}: {what}.", 4, to=p)
+        game.say(f"You searched the {pl.type.box_name}: {what}.", 8, to=p, loot=loot)
     _guards(game, pl, p, pl.tier)
     _sync(game)
     return True
@@ -828,7 +870,29 @@ def open_near(game, p):
 # =========================================================================== sync, save, load
 def _payload(st):
     return ["st", sorted(pl.pid for pl in st.places if pl.opened), sorted(pl.pid for pl in st.places if pl.found),
-            sorted(st.known)]
+            sorted(st.known), st.journal]
+
+
+def _area(game, pl):
+    """Which part of the world a place is in, for the journal: 'Riverlands', 'Crystal Hollows'..."""
+    try:
+        if pl.layer != "over":
+            info = biomes.LAYER_INFO.get(pl.layer)
+            name = info.title if info else pl.layer
+            name = name[len("into the "):] if name.startswith("into the ") else name
+        else:
+            b = biomes.BIOMES.get(game.biome_at(pl.pos, pl.layer))
+            name = b.title if b else ""
+    except Exception:          # noqa: BLE001 - a missing name must never stop a search
+        return ""
+    name = name[4:] if name.startswith("The ") else name
+    return name[:1].upper() + name[1:]
+
+
+def journal(game):
+    """journal.py: the team's journal entries (newest first). Empty before a world exists."""
+    st = _st(game)
+    return st.journal if st is not None else []
 
 
 def _sync(game, to=None):
@@ -837,10 +901,12 @@ def _sync(game, to=None):
         game.biome_emit(NAME, _payload(st), to=to)
 
 
-def _apply(game, opened, found, known_):
+def _apply(game, opened, found, known_, journal_=None):
     st = _st(game)
     if st is None:
         return
+    if journal_ is not None:
+        st.journal = JR.clean(journal_)
     opened, found = set(opened or ()), set(found or ())
     for pl in st.places:
         _set_opened(st, pl, pl.pid in opened)
@@ -850,7 +916,7 @@ def _apply(game, opened, found, known_):
 
 def event(game, ev):
     if len(ev) > 5 and ev[2] == "st":
-        _apply(game, ev[3], ev[4], ev[5])
+        _apply(game, ev[3], ev[4], ev[5], ev[6] if len(ev) > 6 else None)
 
 
 def save(game):
@@ -858,7 +924,7 @@ def save(game):
     if st is None:
         return None
     p = _payload(st)
-    return {"v": 1, "opened": p[1], "found": p[2], "known": p[3]}
+    return {"v": 1, "opened": p[1], "found": p[2], "known": p[3], "journal": p[4]}
 
 
 def load(game, data):
@@ -868,7 +934,12 @@ def load(game, data):
     if not data:        # a save from before places existed: everything it could craft stays craftable
         st.known = set(st.locked)
         return
-    _apply(game, data.get("opened"), data.get("found"), data.get("known"))
+    _apply(game, data.get("opened"), data.get("found"), data.get("known"), data.get("journal"))
+    if "journal" not in data:       # a save from before the journal: list what was searched, without the loot
+        st.journal = [JR.make_entry(None, JR.place_name(pl.type.title), _area(game, pl), "", None, ())
+                      for pl in st.places if pl.opened]
+        for e in st.journal:
+            e["loot"] = None
 
 
 # =========================================================================== every frame
@@ -957,7 +1028,7 @@ def progress_text(game):
         return ""
     found = sum(1 for pl in st.places if pl.found)
     txt = f"Places found {found}/{len(st.places)}"
-    if st.locked:
+    if st.locked and recipe_hunt(game):
         txt += f"   Recipes found {len(st.known & st.locked)}/{len(st.locked)}"
     return txt
 
