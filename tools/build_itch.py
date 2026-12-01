@@ -42,7 +42,7 @@ def main():
     import play                                    # the same package choice as the launcher (3.14+ aware)
     if play.missing(py):
         assert play.install(py), "couldn't install the game's packages"
-    run(py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "pyinstaller")
+    run(py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "pyinstaller", "certifi")
     out = os.path.join(OUT_BASE, PLAT)
     shutil.rmtree(out, ignore_errors=True)
     run(py, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", out,

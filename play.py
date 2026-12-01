@@ -124,8 +124,7 @@ def check_updates(force=False):
     for n in latest.get("notes", [])[:8]:
         say(f"   * {n}")
     say("")
-    if not force and not ask("Update now? (your saves are kept)"):
-        return False
+    say("Updating now - your saves are kept.  (To skip updates: python3 play.py --no-update)")
     git = os.path.isdir(os.path.join(HERE, ".git")) and shutil.which("git")
     try:
         ok = update_with_git() if git else update_from_zip(updates)

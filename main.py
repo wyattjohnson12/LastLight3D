@@ -251,6 +251,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
 
     def on_close(self):
         self.save_on_exit()       # closing the window never loses your game (even mid-cutscene)
+        u = getattr(self, "_selfupd", None)      # selfupdate.py: a downloaded update goes in as the game closes
+        if u is not None and u.state == "ready":
+            u.apply(restart=False)
         super().on_close()
 
     # ------------------------------------------------------------------ setup

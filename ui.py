@@ -15,6 +15,7 @@ import durability
 import explore
 import invorder
 import updates
+import selfupdate
 import net
 import lairs
 import savegame
@@ -1420,6 +1421,21 @@ class UI:
             top, hw = 290, 200
         return [(it, (W / 2 - hw, W / 2 + hw, top - i * gap - half, top - i * gap + half)) for i, it in enumerate(items)]
 
+    def self_update_text(self, version):
+        """The itch builds: download the new version on their own, then restart into it (selfupdate.py)."""
+        u = getattr(self, "_selfupd", None)
+        if u is None:
+            u = self._selfupd = selfupdate.Updater(version)
+        if u.state == "downloading":
+            return f"Updating to {version}...  {int(u.progress * 100)}%   (your saves are kept)"
+        if u.state == "failed":
+            return f"New version {version} - couldn't update ({u.error}). Get it on itch.io."
+        if u.state == "ready" and self.state == "title":    # swap it in and restart (never mid-game)
+            self.save_cfg()
+            u.apply()
+            arcade.exit()
+        return f"Updating to {version}...  restarting"
+
     def draw_title(self):
         arcade.draw_lrbt_rectangle_filled(0, W, 0, H, (0, 0, 0, 90))
         self.txt("t1", "LAST LIGHT", W / 2 + 3, H - 157, (0, 0, 0, 160), 68, anchor_x="center", bold=True)
@@ -1432,10 +1448,14 @@ class UI:
         if self._upd.latest:
             v = self._upd.latest["version"]
             arcade.draw_lrbt_rectangle_filled(W / 2 - 330, W / 2 + 330, H - 262, H - 222, (120, 70, 20, 200))
-            how = ("Get it on itch.io (the itch app updates it for you)." if paths.FROZEN     # paths.py: itch build
-                   else "Close the game and open \"PLAY LAST LIGHT\" to update.")
-            self.txt("upd1", f"NEW VERSION {v} IS OUT!  {how}",
-                     W / 2, H - 248, (255, 230, 170), 13, anchor_x="center", bold=True)
+            if paths.FROZEN and selfupdate.available():
+                how = self.self_update_text(v)      # selfupdate.py: the itch builds update themselves
+                text = how
+            else:
+                how = ("Get it on itch.io (this copy can't update itself here)." if paths.FROZEN
+                       else "Close the game and open \"PLAY LAST LIGHT\" to update.")
+                text = f"NEW VERSION {v} IS OUT!  {how}"
+            self.txt("upd1", text, W / 2, H - 248, (255, 230, 170), 13, anchor_x="center", bold=True)
         if self.menu == "join":
             self.txt("jt", "JOIN A GAME", W / 2, 420, (255, 230, 170), 18, anchor_x="center", bold=True)
             if not (self.finder and self.finder.list()):

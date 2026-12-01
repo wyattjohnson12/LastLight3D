@@ -1,12 +1,22 @@
 {
-  "version": "2.3.1",
+  "version": "2.4.0",
   "date": "2026-12-01",
-  "name": "Wild Friends",
+  "name": "Always Up to Date",
   "notes": [
-    "Co-op checks versions: a friend on a different version gets told who needs to update, instead of glitches.",
-    "The Join list shows each game's version."
+    "The itch.io versions update themselves: when a new version is out, the title screen downloads it and restarts as the new version (works on a flash drive too).",
+    "The PLAY LAST LIGHT launcher updates straight away instead of asking.",
+    "Co-op checks versions, and the Join list shows each game's version."
   ],
   "history": [
+    {
+      "version": "2.3.1",
+      "date": "2026-12-01",
+      "name": "Wild Friends",
+      "notes": [
+        "Co-op checks versions: a friend on a different version gets told who needs to update, instead of glitches.",
+        "The Join list shows each game's version."
+      ]
+    },
     {
       "version": "2.3.0",
       "date": "2026-12-01",

@@ -16,9 +16,18 @@ Wi-Fi, or split-screen on one computer. Keyboard + mouse or an Xbox controller.
 3. Open the folder and double-click **▶ PLAY LAST LIGHT (Windows)** or **▶ PLAY LAST LIGHT (Mac)** - it's the first file
    in the folder. (Mac, first time: System Settings -> Privacy & Security -> Open Anyway.)
 
-The Play file installs what the game needs the first time, and **checks for a new version every time** - say
-yes and it updates itself (your saves, settings and achievements are kept). The title screen shows your
-version in the corner, and tells you when a newer one is out.
+The Play file installs what the game needs the first time, and **checks for a new version every time** - if
+there is one it updates itself straight away (your saves, settings and achievements are kept; skip it with
+`python3 play.py --no-update`). The title screen shows your version in the corner.
+
+### itch.io downloads update themselves too
+
+The itch.io versions (no Python needed, <https://solitarydart.itch.io/last-light>) check for a new version on
+the title screen. If there is one they download it (you see the progress), then restart as the new version.
+This works wherever the game is - your Desktop, Applications, or a **flash drive**. If you're in the middle of a
+game it waits, and swaps the new version in when you close the game. Offline, or on a computer that blocks it
+(some school PCs), it just says it couldn't update and runs the version you have. The itch app also updates
+it for you.
 
 ### With git
 
@@ -34,14 +43,17 @@ Update with `git pull` (or let `play.py` do it - in a git copy it runs `git pull
 ### Releasing a new version (for the developer)
 
 Bump `"version"` in `version.json` (e.g. 2.0.0 -> 2.1.0), write what's new in `"notes"` (move the old ones into
-`"history"`), and push to `main`. Everyone's launcher, title screen and the website pick it up from there.
+`"history"`), commit and push to `main`, then run
+`ITCH_TARGET=solitarydart/last-light python3 tools/release.py` on the Mac: it builds and uploads the Mac and
+Windows itch versions and puts them on a GitHub release (where the itch versions download their updates).
+Always do both, so launcher players and itch players are on the same version (co-op needs that).
 
 ## Playing together
 
 - **Online co-op (same Wi-Fi):** one person picks **Host co-op game**, everyone else picks
   **Join co-op game** - the host's game shows up in the list. Click **Allow** if your computer
-  asks about network connections. Everyone should update first (open **▶ PLAY LAST LIGHT**, or `git pull`)
-  so you're all on the same version - it's in the corner of the title screen.
+  asks about network connections. Everyone needs the same version (it's in the corner of the title screen):
+  a launcher player and an itch player can play together, and the game tells you if versions don't match.
 - **Local co-op (one screen):** pick **Local co-op**. Press **A** on a controller or **ENTER**
   on the keyboard to join, then **START** / **ENTER** to begin.
 

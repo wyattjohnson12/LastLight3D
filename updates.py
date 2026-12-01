@@ -53,6 +53,11 @@ def _contexts():
     """SSL setups to try. Python from python.org on a Mac often has no certificates until you run its
     "Install Certificates" script - but pip always carries its own, so fall back to those."""
     yield None
+    try:            # the itch builds carry certifi's certificates (tools/build_itch.py installs it)
+        import certifi
+        yield ssl.create_default_context(cafile=certifi.where())
+    except Exception:       # noqa: BLE001 - not there: try pip's copy
+        pass
     try:
         from pip._vendor import certifi
         yield ssl.create_default_context(cafile=certifi.where())
