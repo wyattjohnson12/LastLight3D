@@ -18,6 +18,19 @@ DISCOVERY_PORT = 50556  # UDP "a game is running here" broadcasts
 MAX_PLAYERS = 4
 
 
+# Which version of the game this is (version.json). Players can only play together on the same major.minor
+# version (2.3.x with 2.3.x): a different version may send things the other side doesn't understand.
+import updates   # (standard library only, like this file)
+VERSION = updates.local_version()
+
+
+def same_version(a, b):
+    """Can a game of version `a` play with one of version `b`? (Same first two numbers: 2.3.0 and 2.3.4 can.)"""
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    return updates.parse(a)[:2] == updates.parse(b)[:2]
+
+
 def lan_ip():
     """Best guess at this computer's address on the local network."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -171,7 +184,8 @@ class Server:
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         u.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         while self.running:
-            msg = encode({"lastlight": 1, "name": self.host_name, "port": self.port, "players": self.players})
+            msg = encode({"lastlight": 1, "name": self.host_name, "port": self.port, "players": self.players,
+                          "v": VERSION})
             for target in ("<broadcast>", "127.0.0.1"):
                 try:
                     u.sendto(msg, (target, DISCOVERY_PORT))
@@ -197,7 +211,7 @@ class Server:
 
 
 class Finder:
-    """Listens for game announcements. .games -> {(ip, port): (name, players, last_seen)}"""
+    """Listens for game announcements. .games -> {(ip, port): (name, players, last_seen, version or None)}"""
 
     def __init__(self):
         self.games = {}
@@ -228,8 +242,10 @@ class Finder:
                 ip = addr[0]
                 if ip.startswith("127.") and any(not k[0].startswith("127.") for k in self.games):
                     continue
+                v = info.get("v")
                 self.games[(ip, int(info.get("port", PORT)))] = (str(info.get("name", "?"))[:16],
-                                                                 int(info.get("players", 1)), time.time())
+                                                                 int(info.get("players", 1)), time.time(),
+                                                                 str(v)[:12] if isinstance(v, str) else None)
 
     def list(self):
         now = time.time()

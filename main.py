@@ -44,6 +44,7 @@ import gamelog  # local activity log next to each save (never leaves this comput
 import intro
 import local_coop
 import net
+import updates
 import options
 import post3d
 import pets
@@ -2766,10 +2767,19 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             for m in c.receive():
                 if m.get("t") == "hello":
                     self.pending_conn.remove(c)
+                    name = str(m.get("name", "Friend"))[:12] or "Friend"
+                    theirs = m.get("v")
+                    if not net.same_version(theirs, net.VERSION):
+                        # a different version: tell them (newer games show it), then hang up in a moment
+                        c.send({"t": "version", "host": net.VERSION})
+                        self.rejected_conn = getattr(self, "rejected_conn", []) + [(c, self.flame_t + 2.0)]
+                        have = str(theirs)[:12] if isinstance(theirs, str) else "an older one"
+                        self.say(f"{name} couldn't join: they have version {have}, this game is {net.VERSION}. "
+                                 "You both need the same version.", 6)
+                        break
                     if len(self.players) >= net.MAX_PLAYERS:
                         c.send({"t": "full"})
                         break
-                    name = str(m.get("name", "Friend"))[:12] or "Friend"
                     p = self.add_player(name, conn=c)
                     if self.me and not p.restored:     # a returning survivor stays where they were saved
                         self.set_layer(p, self.me.layer, (self.view_pos()[0] + 40, self.view_pos()[1]))
@@ -2781,6 +2791,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                     break
             if not c.alive and c in self.pending_conn:
                 self.pending_conn.remove(c)
+        for c, when in list(getattr(self, "rejected_conn", [])):     # a different version: hang up after the note
+            if self.flame_t >= when or not c.alive:
+                c.close()
+                self.rejected_conn.remove((c, when))
         for p in list(self.players.values()):
             if p.conn is None:
                 continue
@@ -2969,7 +2983,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 return
             self.conn = j.conn
             self.net = "client"
-            self.conn.send({"t": "hello", "name": self.my_name})
+            self.conn.send({"t": "hello", "name": self.my_name, "v": net.VERSION})
             self.menu_note = "Connected - loading world..."
 
     def client_network(self, dt):
@@ -2981,6 +2995,12 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             t = m.get("t")
             if t == "full":
                 self.leave_game("That game is full (4 players max).")
+                return
+            if t == "version":
+                host = str(m.get("host", "?"))[:12]
+                newer = "Update your game" if updates.newer(host, net.VERSION) else "Ask the host to update theirs"
+                self.leave_game(f"That game runs Last Light {host} and you have {net.VERSION} - you both need "
+                                f"the same version. {newer} (itch app, or the PLAY LAST LIGHT launcher).")
                 return
             if t == "world":
                 note = self.menu_note

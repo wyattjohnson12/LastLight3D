@@ -15,6 +15,7 @@ import durability
 import explore
 import invorder
 import updates
+import net
 import lairs
 import savegame
 import scrap
@@ -1241,7 +1242,14 @@ class UI:
         if self.menu == "confirm":
             return ["No, keep it", "Yes, delete it forever"]
         games = self.finder.list() if self.finder else []
-        return [f"{v[0]}'s game   ({v[1]}/4)   {k[0]}" for k, v in games] + ["Connect to IP:  " + self.ip_text, "Back"]
+        rows = []
+        for k, v in games:      # each game's version: a different one can't be joined (net.same_version)
+            ver = v[3] if len(v) > 3 else None
+            tag = f"v{ver}" if ver else "old version"
+            if not net.same_version(ver, net.VERSION):
+                tag += " - needs same version"
+            rows.append(f"{v[0]}'s game   ({v[1]}/4)   {tag}   {k[0]}")
+        return rows + ["Connect to IP:  " + self.ip_text, "Back"]
 
     def picked_difficulty(self):
         meta = self.picked_save[1] if self.picked_save else {}
