@@ -1,18 +1,31 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "date": "2026-12-01",
-  "name": "Build & Survive",
+  "name": "Pack Leader",
   "notes": [
-    "Turn walls and bridges with R and join them into any shape; bridges now go over ponds too",
-    "Tools, weapons, armor and clothes wear out - repair them at the Anvil, or scrap them for materials",
-    "Hotbars: several hotbars to switch between, plus quick eat/drink",
-    "Survivor Journal: what you found and learned at each place, shared in co-op",
-    "Random map option when starting a new game",
-    "Better building: see why a spot is blocked, and buildings rise up when placed",
-    "Works on the newest Python (3.14 and up), clearer install steps",
-    "Now on itch.io too: no Python needed"
+    "Pets level up: wild animals come at levels 1-15, and every level is a stat point (Health, Speed, Carry, Skill)",
+    "Click a pet in the Pets menu for its page: stats, what it gathers, work range, stance and its load",
+    "Working pets gather where you set them to work and bring big loads to you or the Storage Bin - your pick",
+    "Boars gather wood and stone much faster and push through trees; level 5 pets can mine ore",
+    "Wolves on Work + Attack go hunting and bring home meat, hide and fur",
+    "Arrows cost 1 wood"
   ],
   "history": [
+    {
+      "version": "2.1.0",
+      "date": "2026-12-01",
+      "name": "Build & Survive",
+      "notes": [
+        "Turn walls and bridges with R and join them into any shape; bridges now go over ponds too",
+        "Tools, weapons, armor and clothes wear out - repair them at the Anvil, or scrap them for materials",
+        "Hotbars: several hotbars to switch between, plus quick eat/drink",
+        "Survivor Journal: what you found and learned at each place, shared in co-op",
+        "Random map option when starting a new game",
+        "Better building: see why a spot is blocked, and buildings rise up when placed",
+        "Works on the newest Python (3.14 and up), clearer install steps",
+        "Now on itch.io too: no Python needed"
+      ]
+    },
     {
       "version": "2.0.0",
       "date": "2026-11-27",
