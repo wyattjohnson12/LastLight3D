@@ -59,7 +59,10 @@ def main():
     if os.path.exists(smoke):
         os.remove(smoke)
     if "--no-smoke" not in sys.argv:               # start the built game, let it make a world, save a picture
-        subprocess.call([exe], env=dict(os.environ, LASTLIGHT_SMOKE=smoke), timeout=90)
+        for _ in range(2):          # (the very first start of a freshly signed app can be slow on a Mac)
+            subprocess.call([exe], env=dict(os.environ, LASTLIGHT_SMOKE=smoke), timeout=120)
+            if os.path.exists(smoke):
+                break
         if not os.path.exists(smoke):
             sys.exit("The built game didn't start properly (no smoke-test picture).")
         print("Smoke test OK - picture of the built game:", smoke)

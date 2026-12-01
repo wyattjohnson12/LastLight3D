@@ -19,11 +19,12 @@ a = Analysis(
     excludes=["tkinter", "test", "unittest", "pytest"],
 )
 pyz = PYZ(a.pure)
+ICON = os.path.join(HERE, "assets", "icon", "icon.icns" if sys.platform == "darwin" else "icon.ico")
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Last Light", console=False,
-          argv_emulation=False, upx=False)
+          argv_emulation=False, upx=False, icon=ICON)
 coll = COLLECT(exe, a.binaries, a.datas, name="Last Light", upx=False)
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="Last Light.app", bundle_identifier="io.itch.lastlight",
+    app = BUNDLE(coll, name="Last Light.app", bundle_identifier="io.itch.lastlight", icon=ICON,
                  info_plist={"CFBundleShortVersionString": __import__("json").load(
                      open(os.path.join(HERE, "version.json")))["version"],
                      "NSHighResolutionCapable": True})
