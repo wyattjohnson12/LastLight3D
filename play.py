@@ -27,6 +27,9 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 MIN_PY = (3, 10)
+MAX_PY = (3, 13)            # arcade 3.3.3 (and pymunk / pillow under it) don't install on 3.14+ yet
+PY313_MAC = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg"
+PY313_WIN = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe"
 KEEP = {"saves", "lastlight_config.json", "achievements.json", ".git", ".venv"}   # yours - never overwritten
 VENV = os.path.join(HERE, ".venv")
 
@@ -64,13 +67,36 @@ def open_page(url):
 
 
 # ----------------------------------------------------------------- 1. Python
+def _other_python():
+    """A Python 3.10-3.13 on this computer, for when we were started with a too-new one: [command] or None."""
+    cands = [["py", "-3.13"], ["py", "-3.12"], ["py", "-3.11"]] if os.name == "nt" else \
+        [["python3.13"], ["/Library/Frameworks/Python.framework/Versions/3.13/bin/python3"], ["python3.12"]]
+    for c in cands:
+        try:
+            if subprocess.call(c + ["-c", "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                return c
+        except OSError:
+            pass
+    return None
+
+
 def check_python():
+    if sys.version_info[:2] > MAX_PY:          # the 3D engine (arcade) has no packages for 3.14+ yet
+        other = _other_python()
+        if other:
+            sys.exit(subprocess.call(other + [os.path.abspath(__file__)] + sys.argv[1:]))
+        have = ".".join(map(str, sys.version_info[:3]))
+        say(f"Last Light needs Python 3.13 - this computer has {have}, which is too new for the game's 3D engine.")
+        say("Downloading the Python 3.13 installer: install it (you can keep the other one), then start Last Light again.")
+        open_page(PY313_WIN if os.name == "nt" else PY313_MAC)
+        pause_and_exit()
     if sys.version_info >= MIN_PY:
         return
     have = ".".join(map(str, sys.version_info[:3]))
     say(f"Last Light needs Python {MIN_PY[0]}.{MIN_PY[1]} or newer - this computer has {have}.")
-    say("Opening the Python download page. Install it, then start Last Light again.")
-    open_page("https://www.python.org/downloads/")
+    say("Downloading the Python 3.13 installer. Install it, then start Last Light again.")
+    open_page(PY313_WIN if os.name == "nt" else PY313_MAC)
     pause_and_exit()
 
 

@@ -142,6 +142,8 @@ kbd, code {
   border-radius: 6px; background: #0b0f17; border: 1px solid var(--line); color: var(--flame);
 }
 .file { font-weight: 700; color: var(--flame); white-space: nowrap; }
+pre { background: rgba(0, 0, 0, 0.35); padding: 10px 14px; border-radius: 8px; overflow-x: auto; margin: 0.5em 0; }
+pre code { background: none; border: none; padding: 0; user-select: all; }
 .btn-sm {
   display: inline-block; margin-top: 8px; padding: 8px 18px; border-radius: 999px; text-decoration: none;
   border: 1px solid var(--flame); color: var(--flame); font-weight: 700; font-size: 0.95rem;
@@ -239,7 +241,7 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
 
 <section class="alt" id="start">
   <div class="wrap">
-    <h2>Start playing in 3 steps</h2>
+    <h2>How to start playing</h2>
     <p class="lead">You only do this once. No accounts, no git, nothing to pay for.</p>
     <div class="tabs" role="tablist" aria-label="Your computer">
       <button role="tab" id="tab-win" aria-selected="true" aria-controls="win">Windows</button>
@@ -248,46 +250,68 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
 
     <ol class="steps" id="win" role="tabpanel" aria-labelledby="tab-win">
       <li>
-        <h3>Install Python (free)</h3>
-        <p>Last Light runs on Python. Get it from python.org and run the installer.</p>
-        <a class="btn-sm" href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">Get Python for Windows</a>
-        <div class="note"><strong>Important:</strong> on the first screen of the installer, tick the box
-          <strong>“Add python.exe to PATH”</strong>, then click <strong>Install Now</strong>.</div>
+        <h3>Install Python 3.13 (free)</h3>
+        <p>Click the button below. It downloads <span class="file">python-3.13.17-amd64.exe</span>. Open it from your Downloads.</p>
+        <a class="btn-sm" href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe">Download Python 3.13 for Windows</a>
+        <div class="note"><strong>Important:</strong> on the first screen of the installer, tick
+          <strong>“Add python.exe to PATH”</strong> at the bottom, then click <strong>Install Now</strong>. When it says
+          “Setup was successful”, click <strong>Close</strong>.</div>
+        <div class="note"><strong>Use 3.13, not the newest Python.</strong> The big yellow “Download Python 3.15” button on
+          python.org won't work: the game's 3D engine doesn't support Python 3.14 or newer yet.</div>
       </li>
       <li>
         <h3>Download the game and unzip it</h3>
-        <p>Click <a href="#" class="dl-link">Download Last Light</a>. Find <span class="file">LastLight3D-main.zip</span> in your
-          Downloads, <strong>right-click it → Extract All… → Extract</strong>. You get a folder called
-          <span class="file">LastLight3D-main</span> — you can move it anywhere (Documents or your Desktop are fine).</p>
+        <p>Click <a href="#" class="dl-link">Download Last Light</a>. Open your <strong>Downloads</strong> folder, find
+          <span class="file">LastLight3D-main.zip</span>, <strong>right-click it → Extract All… → Extract</strong>.
+          A new folder called <span class="file">LastLight3D-main</span> opens. You can move this folder anywhere (Documents or your Desktop are fine).</p>
       </li>
       <li>
-        <h3>Double-click “Play Last Light (Windows)”</h3>
-        <p>It's inside the folder. The first time, it installs what the game needs (about a minute), then the game opens.
+        <h3>Open the folder, then double-click “Play Last Light (Windows)”</h3>
+        <p>Double-click the <span class="file">LastLight3D-main</span> folder to go inside it. Among the files there is one called
+          <span class="file">Play Last Light (Windows)</span>. Double-click <strong>that file</strong>, not the folder.
+          A black window opens. The first time, it installs what the game needs (about a minute), then the game opens.
           From now on, this is how you start the game.</p>
-        <div class="note">If a blue box says <strong>“Windows protected your PC”</strong>, click <strong>More info → Run anyway</strong>.
-          It only asks once.</div>
+        <div class="note"><strong>Game didn't open, or it says “No module named arcade”?</strong> Install the game's packages
+          by hand once. See <a href="#manual">“Install the game's packages by hand”</a> under Help.</div>
+        <div class="note">If a blue box says <strong>“Windows protected your PC”</strong>, click <strong>More info</strong>, then
+          <strong>Run anyway</strong>. It only asks once.</div>
       </li>
     </ol>
 
     <ol class="steps" id="mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
       <li>
-        <h3>Install Python (free)</h3>
-        <p>Last Light runs on Python. Get the macOS installer from python.org, open it and click through.</p>
-        <a class="btn-sm" href="https://www.python.org/downloads/macos/" target="_blank" rel="noopener">Get Python for Mac</a>
+        <h3>Install Python 3.13 (free)</h3>
+        <p>Click the button below. It downloads <span class="file">python-3.13.17-macos11.pkg</span>. Open it from your Downloads and
+          click <strong>Continue</strong> / <strong>Agree</strong> / <strong>Install</strong> until it's done (it asks for your Mac password).
+          A Finder window opens at the end; you can close it.</p>
+        <a class="btn-sm" href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Download Python 3.13 for Mac</a>
+        <div class="note"><strong>Use 3.13, not the newest Python.</strong> The big yellow “Download Python 3.15” button on
+          python.org won't work: the game's 3D engine doesn't support Python 3.14 or newer yet.</div>
       </li>
       <li>
         <h3>Download the game</h3>
-        <p>Click <a href="#" class="dl-link">Download Last Light</a>. Your Mac unzips it into a folder called
-          <span class="file">LastLight3D-main</span> in Downloads (if you only see a .zip, double-click it).
-          Move the folder anywhere you like — Documents is a good spot.</p>
+        <p>Click <a href="#" class="dl-link">Download Last Light</a>. Open your <strong>Downloads</strong> folder in Finder.
+          You'll see a folder called <span class="file">LastLight3D-main</span>. If you see <span class="file">LastLight3D-main.zip</span>
+          instead, double-click the zip and the folder appears next to it. You can move the folder anywhere (Documents is a good spot).</p>
       </li>
       <li>
-        <h3>Open “Play Last Light (Mac)”</h3>
-        <p><strong>The first time only:</strong> <strong>right-click</strong> (or Control-click) <span class="file">Play Last Light (Mac)</span>
-          and choose <strong>Open</strong>, then <strong>Open</strong> again. It installs what the game needs (about a minute), then the game
-          opens. After that, just double-click it.</p>
-        <div class="note">Says it <strong>“can't be opened”</strong>? Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down
-          and click <strong>Open Anyway</strong>. It only asks once.</div>
+        <h3>Open the folder, then double-click “Play Last Light (Mac)”</h3>
+        <p>Double-click the <span class="file">LastLight3D-main</span> <strong>folder</strong> to go inside it. Among the files there is one called
+          <span class="file">Play Last Light (Mac)</span>. Double-click <strong>that file</strong>, not the folder.</p>
+        <p>The first time, your Mac stops it with a box saying it <strong>“Not Opened”</strong> or <strong>“can't be opened”</strong>.
+          That's normal for games that aren't from the App Store. Click <strong>Done</strong> (or <strong>OK</strong>) and go to step 4.</p>
+      </li>
+      <li>
+        <h3>Allow it once in System Settings</h3>
+        <p>Click the <strong>Apple menu  → System Settings → Privacy &amp; Security</strong>. Scroll down to the
+          <strong>Security</strong> part. It says <em>“Play Last Light (Mac)” was blocked</em>. Click <strong>Open Anyway</strong>, type your Mac
+          password, then click <strong>Open Anyway</strong> again in the box that pops up.</p>
+        <p>A Terminal window opens. The first time, it installs what the game needs (about a minute), then the game opens.
+          From now on, just double-click <span class="file">Play Last Light (Mac)</span> to play.</p>
+        <div class="note"><strong>Game didn't open, or it says “No module named arcade”?</strong> Install the game's packages
+          by hand once. See <a href="#manual">“Install the game's packages by hand”</a> under Help.</div>
+        <div class="note">On an older Mac (macOS 14 Sonoma or earlier) there's a shortcut: <strong>Control-click</strong> the
+          <span class="file">Play Last Light (Mac)</span> file (not the folder), choose <strong>Open</strong>, then <strong>Open</strong> again.</div>
       </li>
     </ol>
   </div>
@@ -352,11 +376,29 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
       <div>Python probably isn't installed, or “Add python.exe to PATH” wasn't ticked. Run the Python installer again, choose
         <strong>Modify</strong> (or uninstall and install again) and make sure that box is ticked. Then double-click
         <span class="file">Play Last Light (Windows)</span> again.</div></details>
-    <details><summary>The Mac says it “can't be opened because it is from an unidentified developer”</summary>
-      <div>That's normal for games that aren't from the App Store. Right-click the file → <strong>Open</strong> → <strong>Open</strong>. Or:
-        <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. You only need to do this once.</div></details>
-    <details><summary>It says “Couldn't install the game's packages”</summary>
-      <div>It needs the internet the first time. Check you're online and try again. On a school or work computer, installing
+    <details><summary>The Mac says it “can't be opened” or “Not Opened”</summary>
+      <div>That's normal for games that aren't from the App Store. Click <strong>Done</strong>, then go to
+        <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to
+        “Play Last Light (Mac)” was blocked. You only need to do this once. Make sure you're opening the <em>file</em>
+        <span class="file">Play Last Light (Mac)</span> inside the <span class="file">LastLight3D-main</span> folder, not the folder itself.</div></details>
+    <details id="manual"><summary>Install the game's packages by hand (“No module named arcade”)</summary>
+      <div>
+        <p><strong>Mac:</strong> open <strong>Terminal</strong> (press <strong>⌘ Space</strong>, type <em>Terminal</em>, press Enter).
+          Type <code>cd </code> (with a space after it), drag the <span class="file">LastLight3D-main</span> folder onto the Terminal
+          window, and press Enter. Then type these two lines, pressing Enter after each:</p>
+        <pre><code>python3.13 -m pip install -r requirements.txt
+python3.13 play.py</code></pre>
+        <p><strong>Windows:</strong> open the <span class="file">LastLight3D-main</span> folder, click the address bar at the top,
+          type <code>cmd</code> and press Enter. A black window opens in the folder. Type these two lines, pressing Enter after each:</p>
+        <pre><code>py -3.13 -m pip install -r requirements.txt
+py -3.13 play.py</code></pre>
+        <p>The first line installs <strong>arcade</strong> (the game's 3D engine) and <strong>pygame</strong> (controllers), at the
+          versions the game needs. It's the same as <code>pip3 install arcade pygame</code>, but it makes sure they go into
+          Python 3.13. You only do this once. After that, double-click <span class="file">Play Last Light</span> as usual.</p>
+      </div></details>
+    <details><summary>It says “Couldn't install the game's packages” or “needs Python 3.13”</summary>
+      <div>Most often this means the newest Python (3.14 or 3.15) is installed instead of 3.13. Install Python 3.13 with the button in
+        step 1 (you can keep the other one), then start the game again: it picks 3.13 by itself. It also needs the internet the first time. Check you're online and try again. On a school or work computer, installing
         might be blocked — ask whoever looks after the computer.</div></details>
     <details><summary>The game runs slowly</summary>
       <div>On the title screen open <strong>Screen &amp; graphics…</strong> and set <strong>Sun shadows</strong> to <strong>Low</strong> or
