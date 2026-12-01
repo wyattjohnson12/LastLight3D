@@ -83,6 +83,7 @@ def main_test():
                                                                 if v["job"] == "hauler"), *pet_at, me)
     a.carry = {"wood": 5}
     a.goal = "home"
+    a.dropoff = "storage"          # (the default, "near", would hand it to the owner if they're closer)
     before = g.storage.get("wood", 0) if hasattr(g, "storage") else 0
     done, worst = run(g, a, 40, lambda: not a.carry)
     assert done, f"pet never got round the wall (stuck at {a.position}, wanted bin at {bin_at})"

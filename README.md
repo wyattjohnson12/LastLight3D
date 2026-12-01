@@ -354,6 +354,32 @@ Renaming works with just a controller too: an on-screen keyboard pops up (A type
 Y switches ABC / abc, START saves, B cancels).
 **F** (D-pad down) still gives the same quick order to all your pets at once.
 
+**Working pets** gather around wherever they were when you set them to **work** - so have them follow you
+somewhere full of trees or bushes, then switch to work. They fill up on a big load (40) and bring it all at
+once. The **Drop** button next to each pet's name picks where: **Nearest** (you or the Storage Bin, whichever
+is closer), always **Storage**, or always **You**. Boars are the best wood and stone gatherers: they chop
+fast and barge straight through trees and rocks while they work.
+
+**Levels and stat points.** Wild animals come at **level 1-15** (aim tame food at one to see its level -
+higher ones are rarer). A tamed pet gets a **stat point for every level above 1**, then earns XP by working,
+delivering, fighting and hunting, and gets another point each level (up to 40). **Click a pet in the Pets menu**
+for its page:
+
+| | |
+|---|---|
+| **Health** | +15% health a point |
+| **Speed** | +6% speed a point |
+| **Carry** | +10 load a point (bees +3) |
+| **Skill** | works 12% faster and bites 15% harder a point |
+| **Gather** | Boars: Wood & Stone / Wood / Stone / Ore (from level 5). Rabbits: Everything / Berries / Fiber / Plants. Things you'd need a pickaxe for need a level 5 pet; iron-pickaxe things (crystal, obsidian) level 15 |
+| **Work range** | Close / Medium / Far from its work spot |
+| **Stance** | **Defend** (fights what comes for you or the base), **Attack** (fights from further, holds its ground on STAY, and working wolves go **hunting** - they bring meat, hide and fur home) or **Peaceful** |
+| **Load** | what it's carrying - **Take its load** when it's next to you |
+
+A good setup: a high-level boar on **Wood** with lots of **Carry**, a second on **Ore**, rabbits on
+**Everything**, a wolf on **Work + Attack** keeping you in meat and fur, and a wolf on **Follow + Defend** at
+your side. All of it is saved, and works the same in co-op.
+
 ## Repairing buildings
 
 Craft a **Repair Hammer** (3 wood, 2 stone) and hit a damaged wall, fire, hut or bench with it. It goes

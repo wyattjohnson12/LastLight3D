@@ -25,6 +25,7 @@ import time
 
 import arcade
 
+import petcare
 from settings import *
 import biomes
 import invorder
@@ -240,7 +241,9 @@ class SaveGame:
             "bosses": [[b.kind, round(b.center_x, 1), round(b.center_y, 1), b.hp, b.max_hp] for b in self.over.bosses
                        if b.state != "flee"],      # one running off at dawn is already gone
             "pets": [[a.kind, round(a.center_x, 1), round(a.center_y, 1), owner_key(a), PET_MODES.index(a.mode),
-                      a.hp, a.carry, a.name, a.armor] for a in self.over.animals if a.pet and owner_key(a)],
+                      a.hp, a.carry, a.name, a.armor, a.dropoff,
+                      [round(c, 1) for c in a.work_at] if a.work_at else None, petcare.save_row(a)]
+                     for a in self.over.animals if a.pet and owner_key(a)],
             "players": records,
             "packs": self.packs_save(),       # backpack.py: packs dropped where survivors died
         }
@@ -312,6 +315,14 @@ class SaveGame:
             a.carry = _items(carry)
             a.name = str(name or "")[:12]
             a.armor = armor if armor in ITEMS and ITEMS[armor]["kind"] == "petarmor" else None
+            if len(row) > 10:                   # older saves: nearest drop-off, gather around the Storage Bin
+                a.dropoff = row[9] if row[9] in PET_DROPS else "near"
+                wa = row[10]
+                if isinstance(wa, (list, tuple)) and len(wa) == 2:
+                    a.work_at = (float(wa[0]), float(wa[1]))
+            if len(row) > 11:
+                petcare.load_row(a, row[11])     # petcare.py: level, stats, orders (older saves: level 1)
+            a.hp = min(a.hp, a.max_hp)
             self.over.animals.append(a)
             self.amap[a.aid] = a
         self.away = dict(data.get("players", {}))

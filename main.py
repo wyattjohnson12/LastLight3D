@@ -47,6 +47,7 @@ import net
 import options
 import post3d
 import pets
+import petcare
 import petpath
 import progress
 import quickeat
@@ -177,7 +178,7 @@ class Survivor:
 
 
 # =========================================================================== game
-class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coop.LocalCoop, view3d.View3D, post3d.Post3D, options.Options, savegame.SaveGame, pets.Pets, hotbars.Hotbars, repair.Repair, scrap.Scrap,
+class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.FirstPerson, local_coop.LocalCoop, view3d.View3D, post3d.Post3D, options.Options, savegame.SaveGame, pets.Pets, petcare.PetCare, hotbars.Hotbars, repair.Repair, scrap.Scrap,
                 journal.Journal,
                 backpack.Backpacks, durability.Durability,
                 progress.Progress, weather.Weather, defenses.Defenses, swamp.Swamp, randmap.RandomMaps, ui.UI,
@@ -860,10 +861,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             return
         mode = PET_MODES[(PET_MODES.index(pets[0].mode) + 1) % len(PET_MODES)]
         for a in pets:
-            a.mode = mode
-            a.goal = None
+            self.set_pet_mode(a, mode)
         text = {"follow": "FOLLOW - your pets stay with you (wolves fight for you).",
-                "work": "WORK - foragers and haulers gather and bring it to your Storage Bins. Wolves guard the base.",
+                "work": "WORK - foragers and haulers gather around here and bring it to you or your Storage Bin "
+                        "(pick which in the pet menu). Wolves guard the base.",
                 "stay": "STAY - your pets wait right here."}[mode]
         self.say(f"Pets: {text}", 4, to=p)
 
@@ -886,12 +887,14 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         if random.random() < a.info["chance"]:
             a.owner, a.mode, a.hp, a.aggro = p.id, "follow", a.max_hp, None
             a.name = self.random_pet_name(p)
+            petcare.on_tamed(self, a)               # a stat point for each level it had in the wild
             self.on_tamed(p)
             self.glog("tamed", who=p.name, what=a.kind)
             self.burst(a.center_x, a.center_y, (255, 120, 160), 14, 90, 3, 0.9)
             self.play("tame", 0.35, to=p)
-            self.say(f"You tamed a {a.kind} - meet {a.name}!  {a.info['desc']}  "
-                     "P (or D-pad up): Pets menu to rename it, give orders and armor.", 7, to=p)
+            extra = f"  Level {a.level}: {a.points} stat points to spend!" if a.points else ""
+            self.say(f"You tamed a level {a.level} {a.kind} - meet {a.name}!{extra}  {a.info['desc']}  "
+                     "P (or D-pad up): Pets menu - click a pet for its stats and orders.", 8, to=p)
         else:
             self.burst(a.center_x, a.center_y, (200, 200, 200), 6, 60)
             self.say(f"The {a.kind} snatched the food but isn't sure about you yet... try again.", 2.5, to=p)
@@ -1913,11 +1916,20 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.down_player(p)
 
     # --- moving things through the world without walking through walls
-    def step_body(self, s, mvx, mvy, blockers):
+    @staticmethod
+    def _is_node(h):
+        return isinstance(h, Node)
+
+    def step_body(self, s, mvx, mvy, blockers, passable=None):
         """Move a sprite with collisions. Returns (things it bumped into, distance actually moved).
-        Hit boxes are checked un-rotated so wobbling sprites can never 'turn' into a wall."""
+        Hit boxes are checked un-rotated so wobbling sprites can never 'turn' into a wall.
+        passable(sprite) -> True: that thing doesn't stop this body (working boars and trees)."""
         s.angle = 0
-        hit_now = arcade.check_for_collision_with_lists(s, blockers)
+        if passable is not None:
+            hits = lambda: [h for h in arcade.check_for_collision_with_lists(s, blockers) if not passable(h)]
+        else:
+            hits = lambda: arcade.check_for_collision_with_lists(s, blockers)
+        hit_now = hits()
         if hit_now:
             # overlapping something (e.g. a wall got built on it): slide straight out, away from it
             b = hit_now[0]
@@ -1932,7 +1944,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         if land and self.body_blocked(s, s.center_x, s.center_y):
             land = False                       # already in the water (spawned / knocked there): let it out
         s.center_x += mvx
-        hit = arcade.check_for_collision_with_lists(s, blockers)
+        hit = hits()
         if not hit and land and self.body_blocked(s, s.center_x, s.center_y):
             hit = [biomes]                     # stopped by the land itself (not a Structure)
         if hit:
@@ -1941,7 +1953,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         else:
             moved += abs(mvx)
         s.center_y += mvy
-        hit = arcade.check_for_collision_with_lists(s, blockers)
+        hit = hits()
         if not hit and land and self.body_blocked(s, s.center_x, s.center_y):
             hit = [biomes]
         if hit:
@@ -2074,6 +2086,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             if kind == "bee":
                 return self.spawn_bee(alive)
             a = Animal(kind, x, y, self.next_aid)
+            a.level = petcare.wild_level()          # petcare.py: rarer the higher
             if arcade.check_for_collision_with_lists(a, [self.over.solid, self.over.huts]) or \
                     self.body_blocked(a, x, y):          # not in a river / inside a cliff
                 continue
@@ -2095,6 +2108,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         h = random.choice(hives)
         a = Animal("bee", h.center_x + random.uniform(-30, 30), h.center_y + random.uniform(-30, 30), self.next_aid)
         a.hive = h
+        a.level = petcare.wild_level()
         self.next_aid += 1
         self.over.animals.append(a)
         self.amap[a.aid] = a
@@ -2127,7 +2141,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 n = math.hypot(vx, vy) or 1
                 vx, vy = vx / n, vy / n
                 step = speed * dt
-                blocked, moved = self.step_body(a, vx * step, vy * step, [] if a.info.get("flies") else blockers)
+                barge = a.pet and a.mode == "work" and a.info["job"] == "hauler"     # boars crash through nodes
+                blocked, moved = self.step_body(a, vx * step, vy * step, [] if a.info.get("flies") else blockers,
+                                                passable=self._is_node if barge else None)
                 if a.pet and petpath.no_progress(self, a, bool(blocked), dt):   # petpath.py: plan a way around
                     if petpath.unstick(self, a, blockers):
                         if getattr(a, "path", None):
@@ -2190,7 +2206,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
     def _pet_brain(self, a, dt):
         owner = self.players.get(a.owner)
         job = a.info["job"]
-        sp = a.info["speed"]
+        sp = a.info["speed"] * petcare.speed_mult(a)        # petcare.py: Speed points
         home = self.nearest_storage(a.position)
         owner_here = owner is not None and owner.alive and owner.layer == "over"
 
@@ -2207,26 +2223,11 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 return 0.0, 0.0, 0.0
             return way[0], way[1], speed
 
-        # guards always defend: bite zombies close to the pet / its owner / the base
-        if job == "guard" and a.mode != "stay":
-            centre = owner.pos if (a.mode == "follow" and owner_here) else (home.position if home else a.position)
-            foes = [z for z in self.over.zombies if dist(z.position, centre) < 300]
-            foes += [b for b in self.over.bosses if dist(b.position, centre) < 300]
-            if foes:
-                z = min(foes, key=lambda z: dist(z.position, a.position))
-                if dist(z.position, a.position) < z.radius + 26:
-                    a.heading = math.atan2(z.center_y - a.center_y, z.center_x - a.center_x)
-                    if a.attack_cd <= 0:
-                        a.attack_cd = 0.8
-                        self.hit_enemy(z, 3, owner, 0, 0)
-                    return 0.0, 0.0, 0.0
-                return go(*z.position, 10, sp * 1.2)
+        # pets that bite fight what comes for you / the base, as their stance says (petcare.py)
+        mv = petcare.fight(self, a, owner if owner_here else None, home, go, sp)
+        if mv is not None:
+            return mv
         if a.mode == "stay":
-            return 0.0, 0.0, 0.0
-        if a.mode == "work" and job == "guard":
-            if home:
-                t = self.flame_t * 0.3 + a.aid
-                return go(home.center_x + math.cos(t) * 120, home.center_y + math.sin(t) * 120, 30, sp * 0.5)
             return 0.0, 0.0, 0.0
         if a.mode == "follow":
             if owner_here:
@@ -2235,35 +2236,59 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                     a.position = (owner.pos[0] - 40, owner.pos[1] - 40)
                 return go(*owner.pos, 85, sp * (1.4 if d > 250 else 1))
             return 0.0, 0.0, 0.0
-        # --- work: gather, then haul it home
-        if a.carrying >= (BEE_CARRY if job == "beekeeper" else PET_CARRY) or a.goal == "home":
+        # --- work: gather around where it was set working, then haul it all to you or the Storage Bin
+        hauler = job == "hauler"
+        fast = sp * (HAULER_WORK_SPEED if hauler else 1)
+        if a.carrying >= petcare.carry_cap(a) or a.goal == "home":
             if not a.carrying:
                 a.goal = None
                 return 0.0, 0.0, 0.0
             a.goal = "home"
-            dest = home.position if home else (owner.pos if owner_here else None)
+            to_me = owner.pos if owner_here else None
+            to_bin = home.position if home else None
+            if a.dropoff == "me":
+                dest = to_me or to_bin
+            elif a.dropoff == "storage":
+                dest = to_bin or to_me
+            else:                                   # nearest: whichever is closer right now
+                dest = min((d for d in (to_me, to_bin) if d), key=lambda d: dist(d, a.position), default=None)
             if dest is None:
                 return 0.0, 0.0, 0.0
-            mv = go(*dest, 55)
+            mv = go(*dest, 70 if dest is to_me else 55, fast)
             if mv[2] == 0.0:
-                names = ", ".join(f"{v} {ITEMS[k]['name']}" for k, v in a.carry.items())
+                names = petcare.load_text(a)
+                total = a.carrying
                 for k, v in a.carry.items():
-                    if home:
-                        self.store_add(k, v)
-                    elif owner:
+                    if dest is to_me:
                         self.give(owner, k, v)
-                where = "storage" if home else owner.name
-                self.popup(f"{a.kind.title()} -> {where}: {names}", a.center_x, a.center_y + 30, (255, 230, 150))
+                    else:
+                        self.store_add(k, v)
+                where = "you" if dest is to_me else "storage"
+                self.popup(f"{self.pet_name(a)} -> {where}: {names}", a.center_x, a.center_y + 30, (255, 230, 150))
                 a.carry = {}
                 a.goal = None
+                petcare.gain_xp(self, a, max(1, total // 8))
             return mv
+        ref = a.work_at or (home.position if home else a.position)
+        reach = petcare.work_range(a)
+        if job == "guard":
+            if a.stance == "aggressive":            # petcare.py: working wolves on Attack go hunting
+                mv = petcare.hunt(self, a, ref, reach, go, sp)
+                if mv is not None:
+                    return mv
+                if a.carrying:
+                    a.goal = "home"
+                    return 0.0, 0.0, 0.0
+            if home:
+                t = self.flame_t * 0.3 + a.aid
+                return go(home.center_x + math.cos(t) * 120, home.center_y + math.sin(t) * 120, 30, sp * 0.5)
+            return 0.0, 0.0, 0.0
         if job == "beekeeper":   # visit flowering bushes, turn the nectar into honey (bushes aren't used up)
             if not isinstance(a.goal, Node):
-                ref = home.position if home else a.position
-                cands = [n for n in self.over.bushes if dist(n.position, ref) < 900]
+                cands = [n for n in self.over.bushes if n.kind == "bush" and dist(n.position, ref) < reach]
                 cands.sort(key=lambda n: dist(n.position, a.position))
                 a.goal = random.choice(cands[:4]) if cands else None
-                a.job_t = BEE_HONEY_EVERY
+                a.job_t = BEE_HONEY_EVERY / petcare.work_mult(a)
                 if a.goal is None:
                     return 0.0, 0.0, 0.0
             n = a.goal
@@ -2273,15 +2298,18 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 if a.job_t <= 0:
                     a.carry["honey"] = a.carry.get("honey", 0) + 1
                     self.burst(n.center_x, n.center_y, (250, 200, 60), 5, 50)
+                    petcare.gain_xp(self, a, 2)
                     a.goal = None   # next flower
             return mv
-        kinds = ("bush",) if job == "forager" else ("tree", "rock")
         if not isinstance(a.goal, Node) or a.goal.state != "full":
-            ref = home.position if home else a.position
-            cands = [n for lst in self.over.node_lists() for n in lst
-                     if n.kind in kinds and n.state == "full" and dist(n.position, ref) < 900
-                     and not petpath.skipped(self, a, n)]       # (ones it found no way to are left a while)
-            if job == "hauler" and cands:     # go for whichever of wood / stone it has hauled less of
+            cands = []
+            for r in (reach, reach * 2):        # the work spot first, then a bit further out
+                cands = [n for lst in self.over.node_lists() for n in lst
+                         if n.state == "full" and petcare.wants(a, n.kind) and dist(n.position, ref) < r
+                         and not petpath.skipped(self, a, n)]   # (ones it found no way to are left a while)
+                if cands:
+                    break
+            if hauler and petcare.focus_of(a) == "both" and cands:   # wood & stone: whichever it has less of
                 gives = lambda n: NODES[n.kind]["gives"]
                 low = min({gives(n) for n in cands}, key=lambda g: a.hauled.get(g, 0))
                 cands = [n for n in cands if gives(n) == low]
@@ -2291,15 +2319,16 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                     a.goal = "home"
                 return 0.0, 0.0, 0.0
         n = a.goal
-        mv = go(*n.position, 50)
+        mv = go(*n.position, 50, fast)
         if mv[2] == 0.0:
             a.job_t -= dt
             a.heading = math.atan2(n.center_y - a.center_y, n.center_x - a.center_x)
             if a.job_t <= 0:
-                a.job_t = 1.6
-                for k, v in self.harvest(n, 1).items():
+                a.job_t = (HAULER_HIT_EVERY if hauler else 1.6) / petcare.work_mult(a)    # Skill points
+                for k, v in self.harvest(n, HAULER_HIT if hauler else 1).items():
                     a.carry[k] = a.carry.get(k, 0) + v
                     a.hauled[k] = a.hauled.get(k, 0) + v
+                petcare.gain_xp(self, a, 1)
                 if n.state != "full":
                     a.goal = None
         return mv
@@ -2782,7 +2811,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 self.defense_action(p, kw)     # defenses.py: only the host's machine can flip it
             elif a == "pets":
                 self.command_pets(p)
-            elif a in ("petmode", "petname", "petarmor", "petsall", "petfree"):
+            elif a in ("petmode", "petname", "petarmor", "petsall", "petfree", "petdrop", "petstat", "petfocus",
+                       "petrange", "petstance", "petunload"):
                 self.pet_action(p, a, kw)      # pets.py: only ever touches your own pets
             elif a == "throw":
                 p.selected = net.whole(kw.get("s"), p.selected, 0, HOTBAR_SLOTS - 1)
@@ -2826,7 +2856,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             "z": [[z.zid, z.kind, r1(z.center_x), r1(z.center_y), round(z.heading, 2), int(z.flash > 0) +
                    2 * int(z.chill > 0), li(z.layer)] for L in self.layers.values() for z in L.zombies],
             "a": [[a.aid, a.kind, r1(a.center_x), r1(a.center_y), round(a.heading, 2), int(a.flash > 0), a.owner,
-                   PET_MODES.index(a.mode), int(a.carrying > 0), a.name, a.armor or "", r1(a.hp), a.max_hp]
+                   PET_MODES.index(a.mode), int(a.carrying > 0), a.name, a.armor or "", r1(a.hp), a.max_hp,
+                   PET_DROPS.index(a.dropoff), petcare.net_row(a)]
                   for a in self.over.animals],
             "b": [[b.bid, b.kind, r1(b.center_x), r1(b.center_y), round(b.heading, 2), int(b.hp), int(b.max_hp),
                    int(b.flash > 0), b.alpha] for b in self.over.bosses],
@@ -3021,6 +3052,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             a.carry = {"x": 1} if row[8] else {}
             if len(row) > 12:
                 a.name, a.armor, a.hp, a.max_hp = row[9], row[10] or None, row[11], row[12]
+            if len(row) > 13 and 0 <= row[13] < len(PET_DROPS):
+                a.dropoff = PET_DROPS[row[13]]
+            if len(row) > 14:
+                petcare.net_load(a, row[14])        # level, stats, orders, load
         for row in m["b"]:
             b = self.bmap[row[0]]
             b.target, b.heading, b.hp, b.max_hp = (row[2], row[3]), row[4], row[5], row[6]
@@ -3233,7 +3268,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.toggle_journal()          # journal.py
             return
         if key == arcade.key.ESCAPE:
-            if self.ui_open:
+            if self.ui_open == "pets" and self.page_pet() and self.pet_rename is None:
+                self.pet_page = None               # petcare.py: a pet's page -> back to the list
+            elif self.ui_open:
                 self.ui_open = None
             else:
                 self.paused = not self.paused
@@ -3595,7 +3632,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 self.craft_amount = (self.craft_amount + 1) % len(ui.AMOUNTS)
             if self.ui_open == "storage" and "x" in pr:
                 self.move_amount = (self.move_amount + 1) % len(ui.AMOUNTS)
-            if "y" in pr or "b" in pr or "back" in pr:
+            if self.ui_open == "pets" and "b" in pr and self.page_pet():
+                self.pet_page = None             # petcare.py: B on a pet's page goes back to the list
+            elif "y" in pr or "b" in pr or "back" in pr:
                 self.ui_open = None
             return
         if "dpup" in pr:

@@ -120,7 +120,7 @@ CRAFT_TABS["Supplies"].append(R("cooked_fish", {"raw_fish": 1}, "campfire"))
 CRAFT_TABS["Supplies"].append(R("bread", {"wheat": 3}, "campfire"))
 CRAFT_TABS["Supplies"].append(R("river_stew", {"raw_fish": 1, "carrot": 2, "water": 1}, "campfire"))
 CRAFT_TABS["Supplies"].append(R("berry_sapling", {"berries": 3, "fiber": 1}))
-CRAFT_TABS["Supplies"].append(R("arrows", {"wood": 2, "stone": 1, "feather": 1}, n=10))
+CRAFT_TABS["Supplies"].append(R("arrows", {"wood": 1, "stone": 1, "feather": 1}, n=10))
 RECIPES[:] = [r for tab in CRAFT_TABS.values() for r in tab]   # same list object, crafting indexes in tab order
 
 import art_terrain  # noqa: E402  (after the tables: registers the new art and 3D shapes)

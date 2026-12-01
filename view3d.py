@@ -1563,7 +1563,7 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
                 while any(abs(s[0] - tx) < 70 and abs(ty - yy) < 13 for tx, yy in tags):
                     ty += 13
                 tags.append((s[0], ty))
-                self.txt(f"petname{a.aid}", a.name + shield, s[0], ty, col + (230,), 10, anchor_x="center",
+                self.txt(f"petname{a.aid}", f"{a.name}{shield}  Lv {a.level}", s[0], ty, col + (230,), 10, anchor_x="center",
                          bold=True)
             if a.carrying:
                 arcade.draw_circle_filled(s[0] + 10, s[1], 4, self.lit_col((255, 220, 120, 230), a.center_x, a.center_y, z))

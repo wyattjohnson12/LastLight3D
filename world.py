@@ -132,6 +132,15 @@ class Animal(arcade.Sprite):
         self.hive = None         # wild bees: the beehive they buzz around
         self.name = ""           # pets: what their tamer called them
         self.armor = None        # pets: pet armor item they're wearing
+        self.dropoff = "near"    # pets: where WORK hauls go - PET_DROPS (nearest of you / Storage, Storage, you)
+        self.work_at = None      # pets: where they were set to WORK - they gather around there
+        self.level = 1           # petcare.py: wild animals come at different levels; pets level up
+        self.xp = 0.0
+        self.points = 0          # stat points to spend (Pets menu)
+        self.stats = {}          # stat -> points spent: hp / speed / carry / skill
+        self.focus = None        # what a working pet gathers (petcare.FOCUS; None = its job's first choice)
+        self.range = "medium"    # how far from its work spot it goes (petcare.RANGES)
+        self.stance = "defensive"   # pets that bite: defensive / aggressive / passive
 
     @property
     def pet(self):

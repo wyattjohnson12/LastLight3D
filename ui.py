@@ -436,7 +436,8 @@ class UI:
             return f"{inter}  drink & fill flask"
         t = self.tame_target()
         if t:
-            return f"{use}  try to tame the {t.kind} ({int(t.info['chance'] * 100)}% chance)"
+            pts = f" - {t.level - 1} stat points" if t.level > 1 else ""
+            return f"{use}  try to tame the level {t.level} {t.kind}{pts} ({int(t.info['chance'] * 100)}% chance)"
         sel = me.hotbar[me.selected]
         if sel == "repair_hammer":
             return self.repair_hint(me, "RT / A" if pad else "Left-click")

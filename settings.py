@@ -141,7 +141,13 @@ MAX_PETS = 8               # per player - in co-op every tamer has their own 8
 PET_ARMOR_SOAK = 0.15      # each point of pet armor: bites do 1 / (1 + armor * this) damage
 PET_NAMES = ["Biscuit", "Pepper", "Shadow", "Maple", "Scout", "Clover", "Ember", "Rocky", "Hazel", "Bandit",
              "Sunny", "Tank", "Juniper", "Pickle", "Ranger", "Willow", "Nugget", "Ash", "Koda", "Bramble"]
-PET_CARRY = 6
+PET_CARRY = 40             # a working pet fills up on this much before it hauls it all home in one trip
+PET_DROPS = ["near", "storage", "me"]    # where a working pet drops off: whichever is closer / Storage Bin / you
+PET_DROP_NAMES = {"near": "Nearest", "storage": "Storage", "me": "You"}
+PET_WORK_RANGE = 700       # a working pet gathers this close to where you set it working (wider if nothing's left)
+HAULER_HIT_EVERY = 0.8     # boars: seconds per chop / break (others 1.6)
+HAULER_HIT = 2             # boars: wood / stone per chop
+HAULER_WORK_SPEED = 1.3    # boars on WORK move this much faster - and barge through trees, rocks and bushes
 
 # ----------------------------------------------------------------- bees & honey
 HIVE_COUNT = 24            # beehives hanging in surface trees
@@ -149,7 +155,7 @@ HIVE_REGROW = 75           # seconds for a raided hive to fill with honey again
 HIVE_HONEY = 2             # honey you get from raiding a full hive
 HIVE_ALERT_RADIUS = 220    # wild bees this close get angry when you raid their hive
 BEE_HONEY_EVERY = 5.0      # seconds a working pet bee spends at a flower per honey
-BEE_CARRY = 3              # honey a pet bee brings home per trip
+BEE_CARRY = 12             # honey a pet bee brings home per trip
 
 # ----------------------------------------------------------------- bosses
 # name, hp, speed, melee damage, size, intro lines, drops
@@ -423,7 +429,7 @@ CRAFT_TABS = {
     ],
     "Supplies": [
         R("bandage", {"fiber": 3}),
-        R("arrows", {"wood": 2, "stone": 1, "fiber": 1}, n=6),
+        R("arrows", {"wood": 1, "stone": 1, "fiber": 1}, n=6),
         R("fire_pot", {"stone": 2, "fiber": 3, "wood": 2, "coal": 1}, "campfire"),
         R("honey_salve", {"honey": 1, "fiber": 2}),
         R("stew", {"berries": 3, "water": 1}, "campfire"),

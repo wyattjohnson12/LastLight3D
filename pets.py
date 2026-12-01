@@ -13,6 +13,7 @@ import arcade
 
 import art
 import art_extra
+import petcare
 import ui
 from settings import *
 
@@ -45,6 +46,7 @@ class Pets:
         i = keys.index(self.menu_tab) if self.menu_tab in keys else 0
         self.menu_tab = keys[(i + step) % len(keys)]
         self.pet_rename = None
+        self.pet_page = None
 
     def draw_menu_tabs(self):
         mx, my = self.mouse_screen
@@ -79,7 +81,7 @@ class Pets:
             mode = kw.get("mode")
             if mode in PET_MODES:
                 for pet in self.my_pets(p):
-                    pet.mode, pet.goal = mode, None
+                    self.set_pet_mode(pet, mode)
             return
         try:
             aid = int(kw.get("aid", -1))
@@ -89,7 +91,10 @@ class Pets:
         if pet is None:
             return                                  # not your pet - nothing happens
         if a == "petmode" and kw.get("mode") in PET_MODES:
-            pet.mode, pet.goal = kw["mode"], None
+            self.set_pet_mode(pet, kw["mode"])
+        elif a == "petdrop" and kw.get("to") in PET_DROPS:
+            pet.dropoff = kw["to"]
+            self.say(f"{self.pet_name(pet)} drops off at: {PET_DROP_NAMES[pet.dropoff]}.", 2, to=p)
         elif a == "petname":
             name = clean_name(kw.get("name", ""))
             if name:
@@ -105,6 +110,15 @@ class Pets:
                 self.say(f"{self.pet_name(pet)} is wearing {ITEMS[item]['name']}.", 2, to=p)
         elif a == "petfree":
             self.release_pet(p, pet)
+        elif a in ("petstat", "petfocus", "petrange", "petstance", "petunload"):
+            petcare.action(self, p, pet, a, kw)      # petcare.py: the pet's page
+
+    @staticmethod
+    def set_pet_mode(pet, mode):
+        """WORK gathers around where the pet is right now - so lead it somewhere (FOLLOW) and then set WORK."""
+        if mode == "work" and (pet.mode != "work" or pet.work_at is None):
+            pet.work_at = pet.position
+        pet.mode, pet.goal = mode, None
 
     def release_pet(self, p, pet):
         """Your pet goes back to the wild. Its armor and whatever it was hauling go into your backpack."""
@@ -115,6 +129,8 @@ class Pets:
             self.give(p, k, v)
         pet.owner, pet.mode, pet.goal, pet.aggro = -1, "follow", None, None
         pet.armor, pet.name, pet.carry, pet.hauled = None, "", {}, {}
+        pet.dropoff, pet.work_at = "near", None
+        petcare.reset(pet)
         self.glog("released", who=p.name, what=pet.kind)
         self.burst(pet.center_x, pet.center_y, (200, 220, 255), 12, 90)
         self.say(f"{name} wanders back into the wild.", 3, to=p)
@@ -166,6 +182,11 @@ class Pets:
             for j, mode in enumerate(PET_MODES):
                 out.append(((x + j * 74, x + j * 74 + 70, top - 44, top - 14), "mode", (a.aid, mode),
                             mode.capitalize(), a.mode == mode))
+            if self.pet_rename is None:
+                out.append(((l + 16, l + 248, top - 56, top), "open", a.aid, "", False))
+            if a.info["job"] in ("forager", "hauler", "beekeeper") and self.pet_rename != a.aid:
+                out.append(((l + 252, l + 362, top - 26, top - 6), "drop", a.aid,
+                            f"Drop: {PET_DROP_NAMES.get(a.dropoff, 'Nearest')}", False))
             out.append(((l + 594, l + 664, top - 44, top - 14), "rename", a.aid, "Rename", self.pet_rename == a.aid))
             out.append(((l + 668, l + 738, top - 44, top - 14), "random", a.aid, "Random", False))
             sure = self.scrap_armed(("pet", a.aid))          # scrap.py: pressed once already
@@ -195,6 +216,12 @@ class Pets:
             if self.use_pad:
                 self.draw_pad_cursor()
             return
+        page = self.page_pet()
+        if page is not None:                    # petcare.py: one pet's own page
+            self.draw_pet_page(page, l, b, pw, ph)
+            if self.use_pad:
+                self.draw_pad_cursor()
+            return
         pets = self.my_pets()
         tabs_r = l + 20 + len(self.MENU_TABS) * 126 + 10
         self.txt("pt1", f"YOUR PETS   {len(pets)}/{MAX_PETS}", tabs_r, b + ph - 40, (255, 230, 170), 16, bold=True)
@@ -221,7 +248,10 @@ class Pets:
             else:
                 self.txt(f"pn{i}", self.pet_name(a), l + 84, top - 22, (255, 255, 255), 15, bold=True)
                 job = a.info["desc"].split(":")[0] if a.info.get("desc") else a.kind
-                self.txt(f"pk{i}", f"{a.kind.capitalize()} - {job}  -  {armor}", l + 84, top - 38,
+                if a.points:
+                    self.txt(f"ppt{i}", f"{a.points} point{'s' if a.points != 1 else ''}!", l + 362, top - 40,
+                             (255, 230, 120), 10, anchor_x="right", bold=True)
+                self.txt(f"pk{i}", f"Lv {a.level} {a.kind} - {job}  -  {armor}", l + 84, top - 38,
                          (190, 200, 210) if not soak else (170, 215, 255), 10)
                 k = max(0.0, a.hp) / a.max_hp
                 arcade.draw_lrbt_rectangle_filled(l + 84, l + 274, top - 51, top - 45, (40, 40, 46, 255))
@@ -231,6 +261,11 @@ class Pets:
         renaming = self.pet_rename is not None
         for (rl, rr, rb, rt), what, data, label, on in self.pet_widgets():
             hover = rl < mx < rr and rb < my < rt and not renaming
+            if what == "open":                  # the portrait / name: opens the pet's page (petcare.py)
+                if hover:
+                    arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (255, 214, 140, 160), 1)
+                    tip = "Click for this pet's page: level, stat points, what it gathers, stance and its load."
+                continue
             if what in ("takeoff", "puton"):
                 arcade.draw_lrbt_rectangle_filled(rl, rr, rb, rt, (60, 66, 76, 240) if hover else (40, 46, 60, 230))
                 arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (150, 180, 255, 120), 1)
@@ -252,6 +287,9 @@ class Pets:
                 if hover:
                     tip = "Release this pet back to the wild (press twice). Its armor comes back to you."
                 continue
+            if what == "drop" and hover:
+                tip = ("Where this pet brings what it gathers on WORK: Nearest (you or the Storage Bin, whichever is "
+                       "closer), always Storage, or always You. Click to change.")
             arcade.draw_lrbt_rectangle_filled(rl, rr, rb, rt, (255, 214, 140, 90) if on else
                                               (70, 78, 90, 230) if hover else (44, 50, 60, 230))
             arcade.draw_lrbt_rectangle_outline(rl, rr, rb, rt, (255, 214, 140) if on else (255, 255, 255, 50), 1)
@@ -270,7 +308,9 @@ class Pets:
         if pets:
             self.txt("pt_all", "ALL PETS:", l + 24, b + 28, (255, 230, 170), 13, bold=True)
         armor_have = sum(me.inv.get(k, 0) for k in PET_ARMOR)
-        hint = tip or ("Pet armor: craft it at a workbench (Armor tab)." if not armor_have else
+        hint = tip or ("Click a pet's picture or name for its page: level, stat points, what it gathers, stance."
+                       if pets and any(a.points for a in pets) or (pets and not armor_have) else
+                       "Pet armor: craft it at a workbench (Armor tab)." if not armor_have else
                        "Click a pet armor next to a pet to put it on.")
         self.txt("pt_tip", hint, l + 480, b + 28, (200, 200, 200), 11)
         if renaming:
@@ -289,11 +329,23 @@ class Pets:
         if self.menu_tab != "pets":
             getattr(self, f"click_{self.menu_tab}_tab")(x, y)
             return
+        page = self.page_pet()
+        if page is not None:
+            self.click_pet_page(page, x, y)
+            return
         for (rl, rr, rb, rt), what, data, label, on in self.pet_widgets():
             if not (rl < x < rr and rb < y < rt):
                 continue
-            if what == "mode":
+            if what == "open":
+                self.pet_page = data
+            elif what == "mode":
                 self.action("petmode", aid=data[0], mode=data[1])
+            elif what == "drop":
+                pet = next((a for a in self.my_pets() if a.aid == data), None)
+                if pet:
+                    nxt = PET_DROPS[(PET_DROPS.index(pet.dropoff) + 1) % len(PET_DROPS)]
+                    pet.dropoff = nxt              # show it straight away (the host decides - pet_action)
+                    self.action("petdrop", aid=data, to=nxt)
             elif what == "rename":
                 pet = next((a for a in self.my_pets() if a.aid == data), None)
                 self.start_rename(data, pet.name if pet else "")
@@ -321,6 +373,7 @@ class Pets:
         want = (self.ui_open != "pets") if open_ is None else open_
         self.ui_open = "pets" if want else None
         self.pet_rename = None
+        self.pet_page = None
         self.mouse_down = False
         if want and self.use_pad:
             self.mouse_screen = (ui.W / 2, ui.H / 2)

@@ -46,7 +46,7 @@ def main_test():
     assert g.auto_arrows
     assert g.auto_craft_arrows()
     rec = arrow_recipe()
-    assert g.storage.get("arrows") == rec["n"] and g.storage.get("wood") == 2
+    assert g.storage.get("arrows") == rec["n"] and g.storage.get("wood") == 4 - rec["cost"]["wood"]
     assert not g.auto_craft_arrows(), "arrows left: no top-up"
 
     # ---- 2. the toggle is saved (and older saves load with it off)
