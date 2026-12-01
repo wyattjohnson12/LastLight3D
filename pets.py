@@ -15,6 +15,7 @@ import art
 import art_extra
 import petcare
 import ui
+import wildfriends
 from settings import *
 
 PET_MODES = ["follow", "work", "stay"]
@@ -110,7 +111,7 @@ class Pets:
                 self.say(f"{self.pet_name(pet)} is wearing {ITEMS[item]['name']}.", 2, to=p)
         elif a == "petfree":
             self.release_pet(p, pet)
-        elif a in ("petstat", "petfocus", "petrange", "petstance", "petunload"):
+        elif a in ("petstat", "petfocus", "petrange", "petstance", "petunload", "petnight"):
             petcare.action(self, p, pet, a, kw)      # petcare.py: the pet's page
 
     @staticmethod
@@ -123,6 +124,10 @@ class Pets:
     def release_pet(self, p, pet):
         """Your pet goes back to the wild. Its armor and whatever it was hauling go into your backpack."""
         name = self.pet_name(pet)
+        if getattr(pet, "rider", None) is not None:      # wildfriends.py: get off first
+            rider = self.players.get(pet.rider)
+            if rider is not None:
+                wildfriends.dismount(self, rider)
         if pet.armor:
             self.give(p, pet.armor)
         for k, v in pet.carry.items():
@@ -139,7 +144,7 @@ class Pets:
         """A zombie bit a pet: its armor soaks part of it."""
         if a.hp <= 0:
             return                                  # already died this frame (another zombie got it first)
-        armor = ITEMS[a.armor]["armor"] if a.armor else 0
+        armor = (ITEMS[a.armor]["armor"] if a.armor else 0) + a.info.get("shell", 0)   # a turtle's shell too
         a.hp -= dmg / (1 + armor * PET_ARMOR_SOAK)
         a.flash = 0.12
         if a.hp <= 0:
@@ -184,7 +189,7 @@ class Pets:
                             mode.capitalize(), a.mode == mode))
             if self.pet_rename is None:
                 out.append(((l + 16, l + 248, top - 56, top), "open", a.aid, "", False))
-            if a.info["job"] in ("forager", "hauler", "beekeeper") and self.pet_rename != a.aid:
+            if a.info["job"] in petcare.HAULS and a.info["job"] != "guard" and self.pet_rename != a.aid:
                 out.append(((l + 252, l + 362, top - 26, top - 6), "drop", a.aid,
                             f"Drop: {PET_DROP_NAMES.get(a.dropoff, 'Nearest')}", False))
             out.append(((l + 594, l + 664, top - 44, top - 14), "rename", a.aid, "Rename", self.pet_rename == a.aid))
@@ -236,7 +241,7 @@ class Pets:
             top = self.pet_row_top(i)
             arcade.draw_lrbt_rectangle_filled(l + 16, l + pw - 16, top - 56, top, (30, 36, 44, 230))
             arcade.draw_texture_rect(art_extra.animal(a.kind), arcade.XYWH(l + 48, top - 28, 50, 50))
-            soak = ITEMS[a.armor]["armor"] if a.armor else 0
+            soak = (ITEMS[a.armor]["armor"] if a.armor else 0) + a.info.get("shell", 0)
             armor = f"bites -{int(100 - 100 / (1 + soak * PET_ARMOR_SOAK))}%" if soak else "no armor"
             if self.pet_rename == a.aid:
                 caret = "_" if int(self.flame_t * 2) % 2 == 0 else " "

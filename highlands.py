@@ -6,11 +6,11 @@ What's here (worldgen 2 only - old saves are untouched):
     chill, worse at night).
   * Boulder fields: big faceted BOULDERS (lots of stone, need a pickaxe), extra rocks and iron, few trees -
     and those are wind-bent highland pines, all leaning the same way (the wind of this world).
-  * HEATHER: low purple shrubs. Heather Tea, the Highland Wool Cloak, and goats are tamed with it.
+  * HEATHER: low purple shrubs. Heather Tea and the Highland Wool Cloak.
   * PLATEAUS: raised rocky tablelands ringed by cliff ledges (solid 3D rock walls), reached by ramps.
     height() lifts them (summed with hills.py), blocked() stops you walking up the cliff faces.
-  * MOUNTAIN GOATS: butt back when attacked; drop meat, Goat Wool and Goat Horn; tame them with heather
-    (haulers). 3D model: tools/blender/models/highlands.py -> assets/models/goat.glb.
+  * MOUNTAIN GOATS: butt back when attacked; drop meat, hide, Goat Wool and Goat Horn; tame them with fiber
+    (miners - settings.ANIMALS / wildfriends.py). 3D model: tools/blender/models/highlands.py -> assets/models/goat.glb.
   * QUAKES: every couple of minutes someone spends up here the ground trembles (screen shake, dust), then
     boulders break loose: some ROLL down at you (dodge them - they hurt), some fall out of the sky (red
     circles). Rolling boulders that come to rest stay as new boulders you can mine.
@@ -52,7 +52,7 @@ ITEMS.update({
              "desc": "From mountain goats in the Stone Highlands. Thick and warm: the best cloak short of frost."},
     "goat_horn": {"name": "Goat Horn", "kind": "material", "desc": "Curved and springy. Makes a powerful bow."},
     "heather": {"name": "Heather", "kind": "material",
-                "desc": "Tough purple shrub of the highlands. Tea, cloaks - and goats love it (taming)."},
+                "desc": "Tough purple shrub of the highlands. Brew it into tea or dye a wool cloak with it."},
     "heather_tea": {"name": "Heather Tea", "kind": "food", "thirst": 30, "energy": 30, "health": 10,
                     "desc": "Brewed at a campfire. +30 thirst, +30 energy, +10 health."},
     "wool_cloak": {"name": "Highland Wool Cloak", "kind": "armor", "slot": "cloak", "armor": 1, "warmth": 10,
@@ -66,9 +66,7 @@ NODES.update({
 })
 for _tool, _k in (("pickaxe", 2), ("iron_pickaxe", 3)):
     ITEMS[_tool].setdefault("harvest", {})["boulder"] = _k
-ANIMALS["goat"] = {"hp": 9, "speed": 185, "temper": "defend", "drops": {"meat": 2, "wool": 2, "goat_horn": 1},
-                   "tame": "heather", "chance": 0.4, "job": "hauler", "dmg": 7,
-                   "desc": "Hauler: sure-footed - chops trees and breaks rocks, carries wood & stone home."}
+# (the goat itself is in settings.ANIMALS: a Wild Friends miner, tamed with fiber)
 base.NODE_RADIUS.update({"boulder": 44, "heather": 18})
 
 CRAFT_TABS["Tools"].append(R("horn_bow", {"goat_horn": 2, "wood": 3, "fiber": 4}, "workbench"))
@@ -668,7 +666,7 @@ biomes.register(biomes.Biome(
     tint=(232, 232, 224),
     density={"tree": 0.22, "bush": 0.25, "pond": 0.5, "hive": 0.2, "decor": 1.0, "rock": 1.0, "iron": 1.0},
     node_kinds=("boulder", "heather"),
-    animals={"goat": 7, "rabbit": 2, "deer": 1, "boar": 1, "wolf": 3, "bee": 0},
+    animals={"goat": 4, "rabbit": 2, "deer": 1, "boar": 1, "wolf": 3, "bee": 0},
     fog=(170, 175, 185, 18),
     gen_surface=gen_surface, ground=_ground, decor=_decor, keepout=keepout, respawn_variant=_respawn,
     update=update, player_tick=player_tick, ambient=ambient, height=height, blocked=blocked, draw3d=draw3d,

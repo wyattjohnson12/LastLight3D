@@ -32,6 +32,7 @@ from array import array
 from arcade.gl import BufferDescription
 
 import lighting3d
+import wildfriends
 
 UNIT = 55.0                 # game pixels per Blender metre
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -617,8 +618,9 @@ class CreatureModels:
                     acc[i] = GEAR_COL.get(it, (150, 150, 150))
             sw = min(1.0, p.swing / 0.2) if getattr(p, "swing", 0) > 0 else 0.0
             col = (255, 140, 140) if getattr(p, "hurt", 0) > 0 else s.color
+            seat = wildfriends.seat_z(self, p) if getattr(p, "riding", None) is not None else 0.0   # on a mount
             got = self._m3_add("survivor", s, s.center_x, s.center_y, p.face, 1.0, col, s.alpha, 0.0, flags, acc,
-                               extra_attack=sw)
+                               z=seat, extra_attack=sw)
             if got:
                 done.add(id(s))
                 self._m3_hands.append((p, got))

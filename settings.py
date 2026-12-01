@@ -135,8 +135,45 @@ ANIMALS = {
     "bee": {"hp": 1, "speed": 120, "temper": "defend", "drops": {}, "flies": True,
             "tame": "honey", "chance": 0.5, "job": "beekeeper", "dmg": 3,
             "desc": "Honey bee: on WORK it buzzes between flowers and brings honey to your Storage Bins."},
+    # ---- Wild Friends (2.3). "lives": the regions it spawns in and how often (biomes.animal_weights) - it
+    # never spawns anywhere else. Extra keys: "ride" (a mount's speed with you on it), "warm" (riding it keeps
+    # the region's cold off you), "carry" (a bigger load than PET_CARRY), "shell" (built-in pet armor points),
+    # "climbs" (walks over cliffs), "night_only" (only out at night). Jobs: see wildfriends.py.
+    "horse": {"hp": 18, "speed": 200, "temper": "flee", "drops": {"meat": 3, "hide": 2},
+              "tame": "berries", "chance": 0.30, "job": "mount", "dmg": 0, "ride": 340,
+              "lives": {"meadow": 4, "forest": 1},
+              "desc": "Mount: stand next to it and press G to ride (340 speed). Riding costs no energy."},
+    "elk": {"hp": 26, "speed": 185, "temper": "flee", "drops": {"meat": 4, "hide": 2, "fur": 1},
+            "tame": "berries", "chance": 0.25, "job": "mount", "dmg": 0, "ride": 300, "warm": True,
+            "lives": {"tundra": 3, "highlands": 1},
+            "desc": "Mount: press G next to it to ride (300 speed). On an elk the region's cold can't reach you."},
+    "fox": {"hp": 6, "speed": 190, "temper": "flee", "drops": {"fur": 1},
+            "tame": "meat", "chance": 0.40, "job": "scavenger", "dmg": 2,
+            "lives": {"forest": 3, "meadow": 2},
+            "desc": "Scavenger: on WORK it roams and finds useful bits - and fletches arrows when storage runs low."},
+    "bear": {"hp": 45, "speed": 140, "temper": "defend", "drops": {"meat": 5, "fur": 3},
+             "tame": "honey", "chance": 0.20, "job": "guard", "dmg": 14,
+             "lives": {"highlands": 2, "tundra": 1, "forest": 0.5},
+             "desc": "Guard: a heavy tank that fights zombies next to you (or around your base)."},
+    "goat": {"hp": 10, "speed": 160, "temper": "defend", "drops": {"meat": 2, "hide": 1, "wool": 2, "goat_horn": 1},
+             "tame": "fiber", "chance": 0.40, "job": "miner", "dmg": 4, "climbs": True,
+             "lives": {"highlands": 4},
+             "desc": "Miner: climbs cliffs and mines stone and ore (iron-pickaxe ore from level 10)."},
+    "salamander": {"hp": 12, "speed": 120, "temper": "defend", "drops": {"coal": 1},
+                   "tame": "coal", "chance": 0.35, "job": "stoker", "dmg": 5,
+                   "lives": {"ash": 4},
+                   "desc": "Stoker: relights fires, smelts iron and cooks meat from storage. Warm to have around."},
+    "owl": {"hp": 5, "speed": 220, "temper": "flee", "drops": {}, "flies": True, "night_only": True,
+            "tame": "meat", "chance": 0.35, "job": "scout", "dmg": 2,
+            "lives": {"forest": 1, "tundra": 1, "mire": 1},
+            "desc": "Scout: shows you zombies within 900 through walls and warns you where they're coming from."},
+    "turtle": {"hp": 30, "speed": 70, "temper": "defend", "drops": {"meat": 3},
+               "tame": "berries", "chance": 0.40, "job": "packer", "dmg": 6, "carry": 120, "shell": 4,
+               "lives": {"mire": 4},
+               "desc": "Packer: gathers wood & stone like a boar and carries 120 a trip. Its shell is armor."},
 }
 ANIMAL_CAP = 26
+NIGHT_ANIMAL_CAP = 4       # wild night animals (owls) out at once
 MAX_PETS = 8               # per player - in co-op every tamer has their own 8
 PET_ARMOR_SOAK = 0.15      # each point of pet armor: bites do 1 / (1 + armor * this) damage
 PET_NAMES = ["Biscuit", "Pepper", "Shadow", "Maple", "Scout", "Clover", "Ember", "Rocky", "Hazel", "Bandit",

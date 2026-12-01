@@ -113,10 +113,14 @@ def main_test():
     assert pond in g.over.solid and not g.terrain_blocked(br.center_x, br.center_y, "over"), "solid again"
     g.place(p, pond.position)
     print("5b. the deck is walkable, the water beside it isn't; no bridge -> solid pond again")
-    ghost = clear_spot(g, p, "wood_wall")
-    p.hotbar[0] = "bridge"
-    if not arcade.check_for_collision_with_list(ghost, g.over.ponds) and not g.terrain_water(*ghost.position):
+    for _ in range(20):          # dry land: no water at the bridge's middle or either end
+        p.hotbar[0] = "wood_wall"
+        ghost = clear_spot(g, p, "wood_wall")
+        p.hotbar[0] = "bridge"
         _, gb, ok = g.placement(p, ghost.position)
+        if not buildline.bridge_spot_ok(g, gb, "over"):
+            break
+    if not buildline.bridge_spot_ok(g, gb, "over"):
         assert not ok and "water" in gb.why, gb.why
         print("5c. no bridge on dry land:", gb.why)
 

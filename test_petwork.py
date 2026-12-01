@@ -38,9 +38,10 @@ def main_test():
     g.set_pet_mode(boar, "work")
     assert boar.work_at == boar.position, boar.work_at
     boar.dropoff = "me"
-    before = me.inv.get("wood", 0) + me.inv.get("stone", 0)
-    ok, _ = run(g, boar, 90, lambda: me.inv.get("wood", 0) + me.inv.get("stone", 0) > before)
-    got = me.inv.get("wood", 0) + me.inv.get("stone", 0) - before
+    hauled = lambda: sum(me.inv.get(k, 0) for k in ("wood", "stone", "coal"))   # (charred trees give coal)
+    before = hauled()
+    ok, _ = run(g, boar, 90, lambda: hauled() > before)
+    got = hauled() - before
     assert ok and got >= PET_CARRY, f"boar should bring a full load to me, got {got}"
     print(f"1. boar gathered at its work spot and brought {got} to me in one trip")
 

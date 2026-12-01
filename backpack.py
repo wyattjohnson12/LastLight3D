@@ -463,4 +463,4 @@ class Backpacks:
     def sprint_active(p):
         """True while p is really sprinting: asked to, moving, not resting, with energy left."""
         return bool(getattr(p, "sprinting", False) and p.alive and (p.move[0] or p.move[1]) and not p.resting
-                    and p.energy > 0)
+                    and p.energy > 0 and getattr(p, "riding", None) is None)     # riding: the mount runs

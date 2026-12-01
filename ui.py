@@ -18,6 +18,7 @@ import updates
 import lairs
 import savegame
 import scrap
+import wildfriends
 from settings import *
 
 # Equip Best / Strongest / Warmest (backpack): keys and button labels
@@ -434,6 +435,12 @@ class UI:
             return lair
         if self.near_pond(me):
             return f"{inter}  drink & fill flask"
+        ride = "L3" if pad else "G"           # wildfriends.py: get on / off your horse or elk
+        if wildfriends.mount_of(self, me) is not None:
+            return f"{ride}  get off {self.pet_name(wildfriends.mount_of(self, me))}"
+        mount = wildfriends.near_mount(self, me)
+        if mount is not None:
+            return f"{ride}  ride {self.pet_name(mount)}"
         t = self.tame_target()
         if t:
             pts = f" - {t.level - 1} stat points" if t.level > 1 else ""

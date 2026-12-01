@@ -1,16 +1,29 @@
 {
-  "version": "2.2.0",
+  "version": "2.3.0",
   "date": "2026-12-01",
-  "name": "Pack Leader",
+  "name": "Wild Friends",
   "notes": [
-    "Pets level up: wild animals come at levels 1-15, and every level is a stat point (Health, Speed, Carry, Skill)",
-    "Click a pet in the Pets menu for its page: stats, what it gathers, work range, stance and its load",
-    "Working pets gather where you set them to work and bring big loads to you or the Storage Bin - your pick",
-    "Boars gather wood and stone much faster and push through trees; level 5 pets can mine ore",
-    "Wolves on Work + Attack go hunting and bring home meat, hide and fur",
-    "Arrows cost 1 wood"
+    "New animals to tame: horse, elk, fox, bear, salamander, owl and turtle - and mountain goats are now miners",
+    "Ride horses and elk: press G next to your mount (click the left stick on a controller) - fast, and no energy",
+    "Foxes find useful things and fletch arrows; goats mine ore; turtles carry 120 a trip",
+    "Salamanders relight fires, smelt iron and cook meat from Team Storage",
+    "Owls show zombies through walls and warn you which way they're coming from",
+    "New pet setting: At night - Guard base sends a pet to guard the Storage Bin until dawn"
   ],
   "history": [
+    {
+      "version": "2.2.0",
+      "date": "2026-12-01",
+      "name": "Pack Leader",
+      "notes": [
+        "Pets level up: wild animals come at levels 1-15, and every level is a stat point (Health, Speed, Carry, Skill)",
+        "Click a pet in the Pets menu for its page: stats, what it gathers, work range, stance and its load",
+        "Working pets gather where you set them to work and bring big loads to you or the Storage Bin - your pick",
+        "Boars gather wood and stone much faster and push through trees; level 5 pets can mine ore",
+        "Wolves on Work + Attack go hunting and bring home meat, hide and fur",
+        "Arrows cost 1 wood"
+      ]
+    },
     {
       "version": "2.1.0",
       "date": "2026-12-01",

@@ -20,6 +20,7 @@ tools/blender/
     zombies.py      walker, runner, brute, drowned, broodling, crawler, golem
     bosses.py       titan, brood, wraith, mire, colossus
     survivor.py     survivor (players, with optional helmet / armor / cloak)
+    wild.py         horse, elk, fox, bear, salamander, owl, turtle (Wild Friends; mounts have a "seat" point)
 assets/models/*.glb the built models (commit these!)
 models3d.py         game side: loader, instanced drawing, vertex-shader animation, attachment points
 ```

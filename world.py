@@ -14,6 +14,7 @@ import arcade
 
 import art
 import art_bees
+import art_wild  # noqa: F401  (registers the Wild Friends animals with art_extra.animal())
 import art_extra
 from settings import *
 
@@ -141,6 +142,10 @@ class Animal(arcade.Sprite):
         self.focus = None        # what a working pet gathers (petcare.FOCUS; None = its job's first choice)
         self.range = "medium"    # how far from its work spot it goes (petcare.RANGES)
         self.stance = "defensive"   # pets that bite: defensive / aggressive / passive
+        self.night = "keep"      # wildfriends.py: "At night" - keep going / guard the base
+        self.guarding = False    # ... on night duty at the base right now
+        self.guard_at = None
+        self.rider = None        # mounts: the player id riding it
 
     @property
     def pet(self):

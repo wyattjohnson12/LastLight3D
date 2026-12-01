@@ -40,6 +40,7 @@ import shapes3d
 import terrain3d
 import ui
 import water3d
+import wildfriends
 from settings import *
 
 PITCH = math.radians(CAM_PITCH_DEG)
@@ -1424,6 +1425,7 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
         self.gui.use()
         self.draw_air_hazards()
         self.draw_pet_marks(L)
+        self.draw_owl_marks(L)       # wildfriends.py: zombies your owl spotted, seen through walls
         self.draw_pack_marks(vl)     # backpack.py: "Your pack 2:10" / "Sam's pack"
 
         if dk > 0:
@@ -1567,6 +1569,27 @@ class View3D(terrain3d.Terrain3D, fx3d.FX3D, models3d.CreatureModels, shadows3d.
                          bold=True)
             if a.carrying:
                 arcade.draw_circle_filled(s[0] + 10, s[1], 4, self.lit_col((255, 220, 120, 230), a.center_x, a.center_y, z))
+
+    def draw_owl_marks(self, L):
+        """Your owl's eyes: a red outline round every zombie (and boss) it sees, drawn on top of everything so
+        it shows through walls and trees. Only on the owl owner's own screen."""
+        if L.name != "over" or self.me is None:
+            return
+        pulse = 0.75 + 0.25 * math.sin(self.flame_t * 5)
+        for z in wildfriends.revealed(self, self.me):
+            h = 100.0 if not hasattr(z, "bid") else getattr(z, "radius", 40) * 4   # about how tall it stands
+            s = self.project(z.center_x, z.center_y, h * 0.5)
+            if not s:
+                continue
+            r = max(10.0, min(120.0, self._screen_r(z.center_x, z.center_y, h)))    # half its height on screen
+            col = (255, 70, 60, int(230 * pulse))
+            arcade.draw_ellipse_outline(s[0], s[1], r * 1.2, r * 2.4, col, 3)
+            arcade.draw_triangle_filled(s[0] - 6, s[1] + r * 1.4, s[0] + 6, s[1] + r * 1.4, s[0], s[1] + r * 1.2, col)
+
+    def _screen_r(self, x, y, h):
+        """About how many screen pixels tall something h px high stands at (x, y)."""
+        a, b = self.project(x, y, 0.0), self.project(x, y, h)
+        return abs(b[1] - a[1]) / 2 if a and b else 16.0
 
     def draw_offscreen_friends(self):
         W, H = ui.W, ui.H

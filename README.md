@@ -58,6 +58,7 @@ Bump `"version"` in `version.json` (e.g. 2.0.0 -> 2.1.0), write what's new in `"
 | Quick eat / drink | Q | B |
 | Pets menu | P | D-pad up |
 | Quick order for all pets | F | D-pad down |
+| Ride / get off your horse or elk (stand next to it) | G | click the left stick |
 | Sprint (uses energy) | hold SHIFT while moving | click the left stick while moving |
 | Rest | hold SHIFT standing still | hold X |
 | Scroll a long list (backpack, crafting, storage, pets) | mouse wheel, UP / DOWN, PAGE UP / DOWN | right stick |
@@ -336,8 +337,8 @@ pickaxe), extra rocks and iron.
 
 * **Plateaus** - raised tablelands ringed by rocky cliff ledges you can't climb. Walk up the **ramps**.
 * **The Titan's Crown** - a ring of rune-carved standing stones in the middle of the highlands.
-* **Mountain goats** - they butt back when you hit them. Drop meat, **Goat Wool** and **Goat Horn**.
-  Tame one with **Heather** and it works as a hauler.
+* **Mountain goats** - they butt back when you hit them. Drop meat, hide, **Goat Wool** and **Goat Horn**.
+  Tame one with **Fiber** and it works as a **miner** (see Wild Friends below).
 * **Heather** - low purple shrubs to gather. **Heather Tea** (campfire: +30 thirst, +30 energy, +10 health),
   **Highland Wool Cloak** (workbench: warmth 10, armor 1), **Horn Bow** (workbench: 7.5 damage, longer range).
 * **Quakes** - every couple of minutes you spend up here the ground trembles. Then boulders break loose:
@@ -347,7 +348,7 @@ pickaxe), extra rocks and iron.
 ## Pets
 
 Tame an animal by holding its favourite food and right-clicking it (wolf: meat, boar & rabbit: berries,
-bee: honey). Each player can have **8 pets** - in co-op everyone has their own. Press **P** (D-pad up)
+bee: honey - and the Wild Friends below). Each player can have **8 pets** - in co-op everyone has their own. Press **P** (D-pad up)
 for the **Pets menu**: see their health, give each one its own order (follow / work / stay), rename them,
 and put on **Pet Armor** (leather or iron, made at a workbench) so zombie bites hurt less.
 Renaming works with just a controller too: an on-screen keyboard pops up (A types, X deletes,
@@ -369,16 +370,33 @@ for its page:
 |---|---|
 | **Health** | +15% health a point |
 | **Speed** | +6% speed a point |
-| **Carry** | +10 load a point (bees +3) |
+| **Carry** | +10 load a point (bees +3, turtles +20) |
 | **Skill** | works 12% faster and bites 15% harder a point |
 | **Gather** | Boars: Wood & Stone / Wood / Stone / Ore (from level 5). Rabbits: Everything / Berries / Fiber / Plants. Things you'd need a pickaxe for need a level 5 pet; iron-pickaxe things (crystal, obsidian) level 15 |
 | **Work range** | Close / Medium / Far from its work spot |
 | **Stance** | **Defend** (fights what comes for you or the base), **Attack** (fights from further, holds its ground on STAY, and working wolves go **hunting** - they bring meat, hide and fur home) or **Peaceful** |
 | **Load** | what it's carrying - **Take its load** when it's next to you |
+| **At night** | **Keep going** (default) or **Guard base**: from dusk to dawn it goes to the nearest Storage Bin (or a hut); fighters patrol round it, the rest wait by it. At dawn it goes back to its order |
 
 A good setup: a high-level boar on **Wood** with lots of **Carry**, a second on **Ore**, rabbits on
 **Everything**, a wolf on **Work + Attack** keeping you in meat and fur, and a wolf on **Follow + Defend** at
 your side. All of it is saved, and works the same in co-op.
+
+### Wild Friends
+
+| Animal | Lives in | Tame with | Job |
+|---|---|---|---|
+| **Horse** | meadows, a few in the forest | berries | **Mount**: stand next to it and press **G** (click the left stick) to ride at **340** speed. G again to get off |
+| **Elk** | tundra, a few in the highlands | berries | **Mount** (300 speed) - and on an elk the tundra's cold can't reach you |
+| **Fox** | forest and meadows | meat | **Scavenger**: on Work it roams and finds fiber, seeds, berries, stone, wood, arrows, leather, honey, even iron ingots. When Team Storage has under 40 arrows it fletches 6 from 1 wood, 1 stone and 1 fiber (working rabbits do that too) |
+| **Bear** | highlands, tundra, deep forest | honey | **Guard**, like a wolf but a heavy tank (45 health, bites 14) |
+| **Goat** | highlands | fiber | **Miner**: Ore & Stone / Ore / Stone. Mines anything a stone pickaxe can from level 1, iron-pickaxe rock from level 10. Climbs cliffs |
+| **Salamander** | Ashlands | coal | **Stoker**: on Work it relights fires that went out, smelts iron ore + coal into ingots (furnace nearby) and cooks raw meat (campfire nearby) - straight from Team Storage. On Follow it keeps you warm like a torch |
+| **Owl** | forest, tundra, Mire - **only at night**, and it flies | meat | **Scout**: zombies within 900 of you show through walls (only on your screen), and it tells you where a new group is coming from. Bosses get their own warning |
+| **Turtle** | the Mire | berries | **Packer**: gathers wood & stone like a boar, carries **120** a trip, and its shell soaks bites like 4 points of pet armor. Slow |
+
+Riding costs no energy, and you can still fight, eat and build up there. Mounts earn XP from the distance you
+ride. If you die (or leave the game) your mount stays where you were.
 
 ## Repairing buildings
 

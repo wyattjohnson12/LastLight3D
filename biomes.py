@@ -506,7 +506,10 @@ class BiomeWorld:
             return False
         info = getattr(s, "info", None)
         wades = hasattr(s, "bid") or (info and info.get("swims"))        # bosses wade through rivers
-        return not (wades and self.terrain_water(x, y, layer))
+        water = self.terrain_water(x, y, layer)
+        if info and info.get("climbs") and not water:                     # goats scramble over cliffs
+            return False
+        return not (wades and water)
 
     def body_detour(self, s, mvx, mvy):
         """A body was stopped by the terrain: (dx, dy) to head along instead, or None."""
@@ -628,12 +631,16 @@ class BiomeWorld:
         """{kind: weight} for a wild animal spawning at pos. Animals with a "home" biome in settings.ANIMALS
         (e.g. the tundra's snow foxes) never spawn anywhere else unless that biome lists them."""
         b = get(self.biome_at(pos))
+        region = b.name if b.animals is not None else "forest"
         w = b.animals if b.animals is not None else get("forest").animals
         homed = [k for k, v in ANIMALS.items() if v.get("home") and k not in w]
-        if homed:
+        lives = {k: v["lives"] for k, v in ANIMALS.items() if v.get("lives")}
+        if homed or lives:
             w = dict(w)
             for k in homed:
                 w[k] = 0
+            for k, where in lives.items():      # Wild Friends: "lives" says exactly where (and how often)
+                w[k] = where.get(region, 0)
         return w
 
     # --- resources

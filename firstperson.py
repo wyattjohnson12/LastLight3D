@@ -16,6 +16,7 @@ import arcade
 
 import art
 import ui
+import wildfriends
 from settings import *
 
 FP_FOV_DEG = 72           # wider than the tilted camera: it feels better in first person
@@ -55,8 +56,9 @@ class FirstPerson:
     def fp_eye(self):
         me = self.me
         x, y = me.sprite.center_x, me.sprite.center_y
+        seat = wildfriends.seat_z(self, me) if getattr(me, "riding", None) is not None else 0.0   # up on a mount
         return x, y, max(30.0, me.sprite.height * FP_EYE_K * (1 / math.cos(
-            math.radians(CAM_PITCH_DEG)))) + self.fp_ground(x, y)
+            math.radians(CAM_PITCH_DEG)))) + self.fp_ground(x, y) + seat
 
     def fp_ground(self, x, y):
         """HILLS: the ground under your feet, eased a little so the view glides over the bumps

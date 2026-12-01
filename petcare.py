@@ -23,6 +23,7 @@ import random
 import arcade
 
 import art_extra
+import wildfriends
 from settings import ANIMALS, BEE_CARRY, ITEMS, NODES, PET_CARRY, PET_DROP_NAMES, PET_DROPS
 
 PET_MAX_LEVEL = 40
@@ -34,7 +35,7 @@ IRON_PICK_LEVEL = 15                  # ... and what needs an iron pickaxe (crys
 STATS = {
     "hp":    ("Health", 0.15, 40, "+15% health"),
     "speed": ("Speed",  0.06, 15, "+6% speed"),
-    "carry": ("Carry",  10,   40, "+10 load (bees +3)"),
+    "carry": ("Carry",  10,   40, "+10 load (bees +3, turtles +20)"),
     "skill": ("Skill",  0.12, 25, "+12% work speed, +15% bite"),
 }
 STAT_ORDER = ["hp", "speed", "carry", "skill"]
@@ -57,11 +58,21 @@ NEVER = {"hive", "sealed_shaft"}
 FOCUS = {   # job: [(focus, label, groups)]
     "hauler": [("both", "Wood & Stone", ("wood", "stone")), ("wood", "Wood", ("wood",)),
                ("stone", "Stone", ("stone",)), ("ore", "Ore", ("ore",))],
+    "miner": [("both", "Ore & Stone", ("ore", "stone")), ("ore", "Ore", ("ore",)), ("stone", "Stone", ("stone",))],
     "forager": [("all", "Everything", ("berries", "fiber", "plants")), ("berries", "Berries", ("berries",)),
                 ("fiber", "Fiber", ("fiber",)), ("plants", "Plants", ("plants",))],
 }
+FOCUS["packer"] = FOCUS["hauler"]     # turtles gather like boars (wildfriends.py)
 FOCUS_LEVEL = {"ore": PICK_LEVEL}     # gather choices that unlock later
 NEED_LEVEL = {None: 1, "pickaxe": PICK_LEVEL, "iron_pickaxe": IRON_PICK_LEVEL}
+MINER_IRON_LEVEL = 10                 # goats mine stone-pickaxe things from level 1, iron-pickaxe ones from 10
+JOB_NEED_LEVEL = {"miner": {None: 1, "pickaxe": 1, "iron_pickaxe": MINER_IRON_LEVEL}}
+JOB_FOCUS_LEVEL = {"miner": {}}       # a goat can pick any of its gather choices straight away
+# seconds per hit and how much each hit gathers, by job (anyone else: 1 every 1.6 s)
+HIT_RATE = {"miner": (1.2, 2), "packer": (1.6, 2)}
+GATHERERS = ("hauler", "miner", "packer")      # jobs that break nodes like a boar (they balance "both")
+HAULS = ("forager", "hauler", "beekeeper", "guard", "scavenger", "miner", "packer")   # carry a load home
+RANGED = ("forager", "hauler", "beekeeper", "scavenger", "miner", "packer", "stoker")  # have a work range
 
 
 # ============================================================================ numbers
@@ -90,7 +101,27 @@ def speed_mult(a):
 def carry_cap(a):
     if a.info["job"] == "beekeeper":
         return BEE_CARRY + 3 * pts(a, "carry")
+    if a.info.get("carry"):                       # turtles: a big base load and +20 a point
+        return a.info["carry"] + 20 * pts(a, "carry")
     return PET_CARRY + STATS["carry"][1] * pts(a, "carry")
+
+
+def focus_level(a, k):
+    """The level a gather choice unlocks at for this pet."""
+    return JOB_FOCUS_LEVEL.get(a.info["job"], FOCUS_LEVEL).get(k, 1)
+
+
+def need_level(a, kind):
+    """The level this pet must be to gather a node of `kind` (what it'd need a pickaxe for)."""
+    table = JOB_NEED_LEVEL.get(a.info["job"], NEED_LEVEL)
+    return table.get(NODES.get(kind, {}).get("needs"), 99)
+
+
+def hit_rate(a, hauler_every, hauler_n):
+    """(seconds per hit, amount per hit) for a gathering pet (boars: the HAULER_ settings)."""
+    if a.info["job"] == "hauler":
+        return hauler_every, hauler_n
+    return HIT_RATE.get(a.info["job"], (1.6, 1))
 
 
 def work_mult(a):
@@ -147,7 +178,7 @@ def wants(a, kind):
     groups = next((g for k, _, g in focus_options(a) if k == f), ())
     if group_of(kind) not in groups:
         return False
-    return a.level >= NEED_LEVEL.get(NODES.get(kind, {}).get("needs"), 99)
+    return a.level >= need_level(a, kind)
 
 
 def next_in(order, cur, step=1):
@@ -177,8 +208,12 @@ def gain_xp(game, a, n):
         game.popup(f"LEVEL {a.level}!", a.center_x, a.center_y + 40, (255, 230, 120))
         if owner:
             game.say(f"{game.pet_name(a)} reached level {a.level}!  +1 stat point (Pets menu: P).", 3, to=owner)
-            unlocked = [lab for k, lab, _ in focus_options(a) if FOCUS_LEVEL.get(k) == a.level]
-            if a.level == PICK_LEVEL and a.info["job"] in FOCUS:
+            unlocked = [lab for k, lab, _ in focus_options(a) if focus_level(a, k) == a.level > 1]
+            if a.info["job"] == "miner":
+                if a.level == MINER_IRON_LEVEL:
+                    game.say(f"{game.pet_name(a)} can now mine crystal, obsidian and the other hardest rock.", 4,
+                             to=owner)
+            elif a.level == PICK_LEVEL and a.info["job"] in FOCUS:
                 game.say(f"{game.pet_name(a)} can now gather tough things you'd need a pickaxe for"
                          + (f" - try Gather: {unlocked[0]}." if unlocked else "."), 4, to=owner)
             elif a.level == IRON_PICK_LEVEL and a.info["job"] in FOCUS:
@@ -201,6 +236,7 @@ def reset(a):
     a.points, a.xp, a.stats = 0, 0, {}
     a.max_hp = a.hp = max_hp(a)
     a.focus, a.range, a.stance = None, "medium", "defensive"
+    a.night, a.guarding = "keep", False
 
 
 def action(game, p, pet, act, kw):
@@ -218,13 +254,16 @@ def action(game, p, pet, act, kw):
             pet.hp += pet.max_hp - old
     elif act == "petfocus":
         f = kw.get("focus")
-        ok = [k for k, _, _ in focus_options(pet) if pet.level >= FOCUS_LEVEL.get(k, 1)]
+        ok = [k for k, _, _ in focus_options(pet) if pet.level >= focus_level(pet, k)]
         if f in ok:
             pet.focus, pet.goal = f, None
     elif act == "petrange" and kw.get("range") in RANGES:
         pet.range, pet.goal = kw["range"], None
     elif act == "petstance" and kw.get("stance") in STANCES and fights(pet):
         pet.stance = kw["stance"]
+    elif act == "petnight" and kw.get("night") in ("keep", "guard"):
+        pet.night = kw["night"]             # wildfriends.py: "At night" - keep going / guard the base
+        game.say(f"{name} at night: {'guards the base' if pet.night == 'guard' else 'keeps going'}.", 2, to=p)
     elif act == "petunload":
         if not pet.carry:
             return
@@ -240,17 +279,20 @@ def action(game, p, pet, act, kw):
 
 def fight(game, a, owner, home, go, sp):
     """Bite zombies (and wild animals going for its owner) as its stance allows: a move, or None for 'no fight'."""
-    if not fights(a) or a.stance == "passive" or (a.mode == "stay" and a.stance != "aggressive"):
+    guarding = getattr(a, "guarding", False)        # wildfriends.py: on night duty at the base
+    if not fights(a) or a.stance == "passive" or (a.mode == "stay" and a.stance != "aggressive" and not guarding):
         return None
-    guard = a.info["job"] == "guard"
-    if a.mode == "follow" and owner:
+    guard = a.info["job"] == "guard" or guarding
+    if guarding and getattr(a, "guard_at", None):
+        centre = a.guard_at
+    elif a.mode == "follow" and owner:
         centre = owner.pos
     elif guard and a.mode == "work" and home and a.stance != "aggressive":
         centre = home.position          # the base patrol
     else:
         centre = a.position
     reach = (300 if guard else 130) * (1.5 if a.stance == "aggressive" else 1.0)
-    if a.mode == "stay":
+    if a.mode == "stay" and not guarding:
         reach = 220                     # holds its ground: only what comes close
     L = game.over
     foes = [z for z in L.zombies if math.dist(z.position, centre) < reach]
@@ -306,7 +348,7 @@ def hunt(game, a, ref, reach, go, sp):
 # ============================================================================ saves & co-op
 def save_row(a):
     return {"lv": a.level, "xp": round(a.xp, 1), "pt": a.points, "st": dict(a.stats), "fo": a.focus,
-            "ra": a.range, "sn": a.stance}
+            "ra": a.range, "sn": a.stance, "nt": getattr(a, "night", "keep")}
 
 
 def load_row(a, d):
@@ -323,6 +365,7 @@ def load_row(a, d):
     a.focus = d.get("fo") if isinstance(d.get("fo"), str) else None
     a.range = d.get("ra") if d.get("ra") in RANGES else "medium"
     a.stance = d.get("sn") if d.get("sn") in STANCES else "defensive"
+    a.night = d.get("nt") if d.get("nt") in ("keep", "guard") else "keep"     # older saves: keep going
     a.max_hp = max_hp(a)
 
 
@@ -332,7 +375,8 @@ def net_row(a):
         return [a.level]
     return [a.level, int(a.xp), a.points, [pts(a, s) for s in STAT_ORDER], focus_of(a) or "",
             RANGE_ORDER.index(a.range) if a.range in RANGES else 1,
-            STANCE_ORDER.index(a.stance) if a.stance in STANCES else 0, dict(a.carry)]
+            STANCE_ORDER.index(a.stance) if a.stance in STANCES else 0, dict(a.carry),
+            int(getattr(a, "night", "keep") == "guard"), int(bool(getattr(a, "guarding", False)))]
 
 
 def net_load(a, row):
@@ -347,6 +391,9 @@ def net_load(a, row):
     a.range = RANGE_ORDER[row[5]] if 0 <= row[5] < len(RANGE_ORDER) else "medium"
     a.stance = STANCE_ORDER[row[6]] if 0 <= row[6] < len(STANCE_ORDER) else "defensive"
     a.carry = dict(row[7])
+    if len(row) >= 10:                  # (older hosts don't send the night duty)
+        a.night = "guard" if row[8] else "keep"
+        a.guarding = bool(row[9])
 
 
 # ============================================================================ the pet's page (Pets menu)
@@ -381,15 +428,18 @@ class PetCare:
         # orders
         ox = l + 670
         rows = [("mode", f"Order: {a.mode.capitalize()}")]
-        if a.info["job"] in ("forager", "hauler", "beekeeper", "guard"):
+        if a.info["job"] in HAULS:
             if a.info["job"] != "guard" or a.stance == "aggressive":
                 rows.append(("drop", f"Drop off: {PET_DROP_NAMES.get(a.dropoff, 'Nearest')}"))
         if focus_options(a):
             rows.append(("focus", f"Gather: {focus_label(a)}"))
-        if a.info["job"] in ("forager", "hauler", "beekeeper") or (a.info["job"] == "guard" and a.stance == "aggressive"):
+        if a.info["job"] in RANGED or (a.info["job"] == "guard" and a.stance == "aggressive"):
             rows.append(("range", f"Work range: {RANGES.get(a.range, RANGES['medium'])[1]}"))
         if fights(a):
             rows.append(("stance", f"Stance: {STANCES.get(a.stance, 'Defend')}"))
+        rows.append(("night", f"At night: {wildfriends.night_label(a)}"))
+        if a.info["job"] == "mount":
+            rows.append(("ride", "G: ride  (L3 on a controller)"))
         for i, (what, label) in enumerate(rows):
             y = top - 60 - i * 50
             out.append(((ox, ox + 280, y - 6, y + 28), what, a.aid, label, False))
@@ -405,7 +455,7 @@ class PetCare:
         if what == "drop":
             return "Where it brings its load: Nearest (you or the Storage Bin), always Storage, or always You."
         if what == "focus":
-            locked = [lab for k, lab, _ in focus_options(a) if a.level < FOCUS_LEVEL.get(k, 1)]
+            locked = [lab for k, lab, _ in focus_options(a) if a.level < focus_level(a, k)]
             more = f"  ({', '.join(locked)} at level {PICK_LEVEL})" if locked else ""
             return f"What it gathers on WORK.{more}"
         if what == "range":
@@ -415,6 +465,11 @@ class PetCare:
             return f"Defend: fights what comes for you or the base.  Attack: fights from further, even on STAY.{hunt_txt}  Peaceful: never fights."
         if what == "unload":
             return "Take what it's carrying (it has to be next to you)."
+        if what == "night":
+            return ("Keep going: does its order all night.  Guard base: at dusk it goes to the Storage Bin (or a hut) "
+                    "and guards it till dawn, then back to its order.")
+        if what == "ride":
+            return "Stand next to it and press G (click the left stick) to ride. G again to get off."
         return None
 
     def draw_pet_page(self, a, l, b, pw, ph):
@@ -468,7 +523,7 @@ class PetCare:
         ox = l + 670
         self.txt("pp_or", "ORDERS", ox, top + 10, (255, 230, 170), 15, bold=True)
         # --- load
-        if a.info["job"] in ("forager", "hauler", "beekeeper", "guard"):
+        if a.info["job"] in HAULS:
             cap = carry_cap(a)
             self.txt("pp_ld", f"LOAD  {a.carrying}/{cap}", l + 670, b + 132, (255, 230, 170), 13, bold=True)
             self.txt("pp_ldl", load_text(a)[:60], l + 670, b + 114, (210, 210, 210), 10)
@@ -505,7 +560,7 @@ class PetCare:
                 a.dropoff = nxt
                 self.action("petdrop", aid=a.aid, to=nxt)
             elif what == "focus":
-                ok = [k for k, _, _ in focus_options(a) if a.level >= FOCUS_LEVEL.get(k, 1)]
+                ok = [k for k, _, _ in focus_options(a) if a.level >= focus_level(a, k)]
                 nxt = next_in(ok, focus_of(a))
                 a.focus = nxt
                 self.action("petfocus", aid=a.aid, focus=nxt)
@@ -519,6 +574,10 @@ class PetCare:
                 self.action("petstance", aid=a.aid, stance=nxt)
             elif what == "unload":
                 self.action("petunload", aid=a.aid)
+            elif what == "night":
+                nxt = next_in(wildfriends.NIGHT_ORDER, getattr(a, "night", "keep"))
+                a.night = nxt
+                self.action("petnight", aid=a.aid, night=nxt)
             return
 
 

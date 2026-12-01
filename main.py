@@ -61,6 +61,7 @@ import ui
 import venom
 import view3d
 import weather
+import wildfriends  # Wild Friends: riding, the new animals' jobs, owl warnings, pets guarding the base at night
 from gamepad import Gamepad
 from settings import *
 from world import LAYERS, Animal, Boss, Hazard, Node, Shot, Structure, Zombie, build_world, dist
@@ -145,6 +146,7 @@ class Survivor:
         self.events = []
         self.target = (x, y)
         self.physics = None
+        self.riding = None        # wildfriends.py: the aid of the mount I'm on
         for k in self.inv:
             if ITEMS[k]["kind"] not in ("material", "armor") and k not in self.hotbar:
                 self.hotbar[self.hotbar.index(None)] = k
@@ -367,12 +369,16 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         p.held.remove_from_sprite_lists()
         for spr in getattr(p, "gear_sprites", {}).values():
             spr.remove_from_sprite_lists()
+        if self.sim:
+            wildfriends.dismount(self, p, stay=True)     # the mount stays where it is
         self.players.pop(p.id, None)
         for a in self.over.animals:
             if a.owner == p.id:
                 a.mode = "stay"
 
     def set_layer(self, p, layer, pos):
+        if layer != p.layer and getattr(p, "riding", None) is not None and self.sim:
+            wildfriends.dismount(self, p)        # a mount can't follow you down a cave
         p.layer = layer
         p.sprite.position = pos
         p.physics = arcade.PhysicsEngineSimple(p.sprite, walls=[self.layers[layer].solid])
@@ -863,8 +869,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         for a in pets:
             self.set_pet_mode(a, mode)
         text = {"follow": "FOLLOW - your pets stay with you (wolves fight for you).",
-                "work": "WORK - foragers and haulers gather around here and bring it to you or your Storage Bin "
-                        "(pick which in the pet menu). Wolves guard the base.",
+                "work": "WORK - gatherers work around here and bring it to you or your Storage Bin "
+                        "(pick which in the pet menu). Wolves and bears guard the base, salamanders stoke the fires.",
                 "stay": "STAY - your pets wait right here."}[mode]
         self.say(f"Pets: {text}", 4, to=p)
 
@@ -1656,8 +1662,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             if not busy:
                 if pad.left != (0, 0):
                     dx, dy = pad.left
-                if "leftstick" in pad.pressed:      # click the left stick: sprint until you stop moving
-                    me.pad_sprint = not me.pad_sprint
+                if "leftstick" in pad.pressed and not wildfriends.ride_ready(self, me):
+                    me.pad_sprint = not me.pad_sprint   # click the left stick: sprint until you stop moving
+                    #                                    (next to your horse / elk it gets on or off: handle_pad)
                 rest = "x" in pad.down
                 attack = attack or "a" in pad.down or "rt" in pad.down
             if dx == 0 and dy == 0:
@@ -1694,14 +1701,18 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
     def move_player(self, p, dt):
         dx, dy = p.move
         moving = (dx or dy) and not p.resting
-        speed = PLAYER_SPEED if p.energy > 0 else TIRED_SPEED
-        if self.sprint_active(p):             # backpack.py: sprinting needs energy (the host drains it)
-            speed *= SPRINT_MULT
-        if p.warmth <= 0:
-            speed *= 0.75
-        speed *= self.swamp_speed(p, dt)     # swamp.py: mud, bog pools, grasping roots
-        speed *= self.biome_speed(p)         # biomes.py: biome + terrain (snow, hills...)
-        speed *= 1 + p.gear("speed")         # light armor (Chitin Armor) makes you quicker
+        ride = wildfriends.ride_speed(self, p)      # wildfriends.py: on a horse / elk
+        if ride is not None:
+            speed = ride                     # the mount carries you: no energy, no mud, no hills
+        else:
+            speed = PLAYER_SPEED if p.energy > 0 else TIRED_SPEED
+            if self.sprint_active(p):             # backpack.py: sprinting needs energy (the host drains it)
+                speed *= SPRINT_MULT
+            if p.warmth <= 0:
+                speed *= 0.75
+            speed *= self.swamp_speed(p, dt)     # swamp.py: mud, bog pools, grasping roots
+            speed *= self.biome_speed(p)         # biomes.py: biome + terrain (snow, hills...)
+            speed *= 1 + p.gear("speed")         # light armor (Chitin Armor) makes you quicker
         if moving:
             n = max(1.0, math.hypot(dx, dy))
             p.sprite.change_x = dx / n * speed * dt
@@ -1805,6 +1816,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.say("You're back at your base with empty pockets. Check the team storage!", 5, to=p)
 
     def down_player(self, p):
+        wildfriends.dismount(self, p, stay=True)     # the mount stays where you fell
         p.alive = False
         p.health = 0
         p.attacking = False
@@ -1887,7 +1899,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         else:
             cold = COLD_PER_SEC * self.darkness * self.cold_mult
         cold += self.weather_survivor(p, dt)   # weather.py: winter nights, snow, rain
-        cold += self.biome_survivor(p, dt)     # biomes.py: tundra chill, ash heat, hazards...
+        region = self.biome_survivor(p, dt)    # biomes.py: tundra chill, ash heat, hazards...
+        if region > 0 and wildfriends.keeps_cold_off(self, p):
+            region = 0.0                       # riding an elk: the region's cold can't reach you
+        cold += region
         cold = max(0.0, cold - p.gear("warmth") * WARMTH_PER_GEAR_POINT)
         warm = 0.0
         if self.near_fire(p.pos, p.layer):
@@ -1896,6 +1911,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             warm += HUT_WARM_PER_SEC
         if p.holding_torch:
             warm += TORCH_WARM_PER_SEC
+        elif p.layer == "over" and wildfriends.stoker_warms(self, p):
+            warm += wildfriends.STOKER_WARM_PER_SEC      # a salamander at your heels: warm as a torch
         if p.layer == "over" and self.darkness < 0.2:
             warm += DAY_WARM_PER_SEC
         p.warmth += (warm - cold) * dt
@@ -2074,15 +2091,20 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                     self.kill_zombie(z)
 
     # ------------------------------------------------------------------ animals & pets
-    def spawn_animal(self):
+    def spawn_animal(self, night=False):
+        """A wild animal somewhere away from everyone. night: only night animals (owls); by day never them."""
         alive = self.alive_players("over")
         S = self.world_size
+        kinds = [k for k, v in ANIMALS.items() if bool(v.get("night_only")) == night]
         for _ in range(20):
             x, y = random.uniform(150, S - 150), random.uniform(150, S - 150)
             if any(dist((x, y), p.pos) < 550 for p in alive) or self.in_base((x, y)):
                 continue
             weights = self.animal_weights((x, y))      # biomes.py: each biome has its own wildlife
-            kind = random.choices(list(ANIMALS), [weights.get(k, 2) for k in ANIMALS])[0]
+            ws = [weights.get(k, 2) for k in kinds]
+            if sum(ws) <= 0:
+                continue                               # (nothing of this kind lives here)
+            kind = random.choices(kinds, ws)[0]
             if kind == "bee":
                 return self.spawn_bee(alive)
             a = Animal(kind, x, y, self.next_aid)
@@ -2123,6 +2145,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.animal_t = 4.0
             if len(wild) < self.animal_cap and not self.is_night:
                 self.spawn_animal()
+            elif self.is_night and sum(1 for a in wild if a.info.get("night_only")) < NIGHT_ANIMAL_CAP:
+                self.spawn_animal(night=True)         # owls come out at night
         blockers = [L.solid, L.huts]
         players_over = self.alive_players("over")
         for a in list(L.animals):
@@ -2141,7 +2165,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 n = math.hypot(vx, vy) or 1
                 vx, vy = vx / n, vy / n
                 step = speed * dt
-                barge = a.pet and a.mode == "work" and a.info["job"] == "hauler"     # boars crash through nodes
+                barge = (a.pet and a.mode == "work" and a.info["job"] == "hauler"     # boars crash through nodes
+                         and not getattr(a, "guarding", False))
                 blocked, moved = self.step_body(a, vx * step, vy * step, [] if a.info.get("flies") else blockers,
                                                 passable=self._is_node if barge else None)
                 if a.pet and petpath.no_progress(self, a, bool(blocked), dt):   # petpath.py: plan a way around
@@ -2161,9 +2186,12 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 a.center_x = max(40, min(self.world_size - 40, a.center_x))
                 a.center_y = max(40, min(self.world_size - 40, a.center_y))
             a.angle = -math.degrees(a.heading)
-            if not a.pet and self.is_night and self.darkness > 0.9 and random.random() < dt * 0.01:
-                self.amap.pop(a.aid, None)   # wild animals slowly bed down for the night
+            night_one = a.info.get("night_only")
+            if not a.pet and ((self.is_night and self.darkness > 0.9 and not night_one) or
+                              (night_one and not self.is_night)) and random.random() < dt * 0.01:
+                self.amap.pop(a.aid, None)   # wild animals slowly bed down for the night (owls for the day)
                 a.remove_from_sprite_lists()
+        wildfriends.scout_update(self, dt)     # owls warn their owners about zombies coming
 
     def _wild_brain(self, a, dt, players):
         info = a.info
@@ -2209,6 +2237,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         sp = a.info["speed"] * petcare.speed_mult(a)        # petcare.py: Speed points
         home = self.nearest_storage(a.position)
         owner_here = owner is not None and owner.alive and owner.layer == "over"
+        mv = wildfriends.ridden_brain(self, a)      # wildfriends.py: someone's riding it - it goes with them
+        if mv is not None:
+            return mv
 
         def go(x, y, slack=40, speed=sp):
             if a.info.get("flies"):        # bees fly over everything: straight there
@@ -2223,6 +2254,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 return 0.0, 0.0, 0.0
             return way[0], way[1], speed
 
+        # wildfriends.py: set to "Guard base" at night - off to the Storage Bin till dawn
+        mv = wildfriends.night_brain(self, a, dt, owner if owner_here else None, go, sp)
+        if mv is not None:
+            return mv
         # pets that bite fight what comes for you / the base, as their stance says (petcare.py)
         mv = petcare.fight(self, a, owner if owner_here else None, home, go, sp)
         if mv is not None:
@@ -2239,6 +2274,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         # --- work: gather around where it was set working, then haul it all to you or the Storage Bin
         hauler = job == "hauler"
         fast = sp * (HAULER_WORK_SPEED if hauler else 1)
+        if job in ("mount", "stoker", "scout") and a.carrying:
+            a.carry = {}                            # (they never carry anything)
         if a.carrying >= petcare.carry_cap(a) or a.goal == "home":
             if not a.carrying:
                 a.goal = None
@@ -2271,6 +2308,16 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             return mv
         ref = a.work_at or (home.position if home else a.position)
         reach = petcare.work_range(a)
+        if job == "mount":                      # wildfriends.py: the new animals' jobs
+            return wildfriends.graze(self, a, dt, ref, go, sp)
+        if job == "scavenger":
+            return wildfriends.scavenge(self, a, dt, ref, reach, go, sp)
+        if job == "stoker":
+            return wildfriends.stoke(self, a, dt, ref, reach, go, sp)
+        if job == "scout":                      # an owl on WORK keeps watch over its work spot
+            return go(*ref, 60)
+        if job == "forager":
+            wildfriends.forager_fletch(self, a, dt)   # rabbits fletch arrows when storage runs low
         if job == "guard":
             if a.stance == "aggressive":            # petcare.py: working wolves on Attack go hunting
                 mv = petcare.hunt(self, a, ref, reach, go, sp)
@@ -2309,7 +2356,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                          and not petpath.skipped(self, a, n)]   # (ones it found no way to are left a while)
                 if cands:
                     break
-            if hauler and petcare.focus_of(a) == "both" and cands:   # wood & stone: whichever it has less of
+            if job in petcare.GATHERERS and petcare.focus_of(a) == "both" and cands:   # whichever it has less of
                 gives = lambda n: NODES[n.kind]["gives"]
                 low = min({gives(n) for n in cands}, key=lambda g: a.hauled.get(g, 0))
                 cands = [n for n in cands if gives(n) == low]
@@ -2324,8 +2371,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             a.job_t -= dt
             a.heading = math.atan2(n.center_y - a.center_y, n.center_x - a.center_x)
             if a.job_t <= 0:
-                a.job_t = (HAULER_HIT_EVERY if hauler else 1.6) / petcare.work_mult(a)    # Skill points
-                for k, v in self.harvest(n, HAULER_HIT if hauler else 1).items():
+                every, per_hit = petcare.hit_rate(a, HAULER_HIT_EVERY, HAULER_HIT)    # boars, goats, turtles...
+                a.job_t = every / petcare.work_mult(a)    # Skill points
+                for k, v in self.harvest(n, per_hit).items():
                     a.carry[k] = a.carry.get(k, 0) + v
                     a.hauled[k] = a.hauled.get(k, 0) + v
                 petcare.gain_xp(self, a, 1)
@@ -2811,8 +2859,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 self.defense_action(p, kw)     # defenses.py: only the host's machine can flip it
             elif a == "pets":
                 self.command_pets(p)
+            elif a == "ride":
+                wildfriends.toggle_ride(self, p)     # wildfriends.py: get on / off your horse or elk
             elif a in ("petmode", "petname", "petarmor", "petsall", "petfree", "petdrop", "petstat", "petfocus",
-                       "petrange", "petstance", "petunload"):
+                       "petrange", "petstance", "petunload", "petnight"):
                 self.pet_action(p, a, kw)      # pets.py: only ever touches your own pets
             elif a == "throw":
                 p.selected = net.whole(kw.get("s"), p.selected, 0, HOTBAR_SLOTS - 1)
@@ -2881,6 +2931,7 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.sent_storage_ver = self.storage_ver
         common["bp"] = self.packs_net()           # backpack.py: where the dropped packs are
         common["spr"] = [p.id for p in self.players.values() if self.sprint_active(p)]
+        common["rd"] = {str(p.id): p.riding for p in self.players.values() if p.riding is not None}   # who rides what
         common["eq"] = {str(p.id): [p.equip.get(s) or "" for s in ARMOR_SLOTS] for p in self.players.values()}
         common.update(self.defense_net())        # defenses.py: gatling gunners, auto-craft toggle
         self.events_all = []
@@ -3010,8 +3061,10 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
         self.packs_apply(m.get("bp"))      # backpack.py
         self.defense_net_apply(m)          # defenses.py
         sprinting = set(m.get("spr") or [])
+        riding = m.get("rd") or {}
         for p in self.players.values():
             p.sprint_seen = p.id in sprinting
+            p.riding = riding.get(str(p.id))      # wildfriends.py (older hosts: nobody rides)
         for pid, eq in m.get("eq", {}).items():    # what everyone else is wearing
             other = self.players.get(int(pid))
             if other is not None and other is not self.me:
@@ -3132,6 +3185,9 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
                 p.sprite.center_x += (p.target[0] - p.sprite.center_x) * k
                 p.sprite.center_y += (p.target[1] - p.sprite.center_y) * k
             p.swing = max(0, p.swing - dt)
+            mount = wildfriends.mount_of(self, p)     # a ridden mount sits right under its rider
+            if mount is not None:
+                mount.position = p.sprite.position
         if self.me:
             self.me.hurt = max(0, self.me.hurt - dt)
 
@@ -3321,6 +3377,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             self.interact_key()
         elif key == arcade.key.F:
             self.action("pets")
+        elif key == arcade.key.G:
+            self.action("ride")          # wildfriends.py: get on / off your horse or elk
         elif key == arcade.key.V:
             self.fp_toggle()             # firstperson.py
 
@@ -3655,6 +3713,8 @@ class LastLight(gamelog.GameLog, biomes.BiomeWorld, base.Base, firstperson.First
             return
         if "lt" in pr:
             self.use_selected()
+        if "leftstick" in pr and wildfriends.ride_ready(self, me):
+            self.action("ride")          # wildfriends.py: L3 next to your mount (or on it) = get on / off
         if "dpdown" in pr:
             self.action("pets")
         if "b" in pr:
