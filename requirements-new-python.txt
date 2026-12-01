@@ -1,0 +1,8 @@
+# Python 3.14 and newer: play.py installs these, then arcade 3.3.3 with --no-deps.
+# (arcade 3.3.3 pins pillow 11.3 and pymunk 6.9, which have no 3.14+ builds; the game runs fine on these.
+#  pygame has no 3.14+ builds either; pygame-ce is a drop-in replacement - still "import pygame".)
+pillow~=13.0
+pymunk~=7.4
+pyglet~=2.1.5
+pytiled-parser~=2.2.9
+pygame-ce~=2.5.8

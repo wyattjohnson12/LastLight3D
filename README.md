@@ -27,7 +27,8 @@ cd LastLight3D
 python3 play.py          (Windows: py play.py)
 ```
 Update with `git pull` (or let `play.py` do it - in a git copy it runs `git pull` for you). You can also run
-`pip3 install -r requirements.txt` once and then `python3 main.py`.
+`python3 play.py` (it installs the packages the first time: `requirements.txt` on Python 3.10-3.13,
+`requirements-new-python.txt` + arcade without its old pins on 3.14 and newer), then `python3 main.py`.
 
 ### Releasing a new version (for the developer)
 

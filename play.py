@@ -27,9 +27,8 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 MIN_PY = (3, 10)
-MAX_PY = (3, 13)            # arcade 3.3.3 (and pymunk / pillow under it) don't install on 3.14+ yet
-PY313_MAC = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg"
-PY313_WIN = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe"
+NEW_PY = (3, 14)            # from here on: requirements-new-python.txt + arcade without its old pins
+ARCADE = "arcade==3.3.3"
 KEEP = {"saves", "lastlight_config.json", "achievements.json", ".git", ".venv"}   # yours - never overwritten
 VENV = os.path.join(HERE, ".venv")
 
@@ -67,36 +66,13 @@ def open_page(url):
 
 
 # ----------------------------------------------------------------- 1. Python
-def _other_python():
-    """A Python 3.10-3.13 on this computer, for when we were started with a too-new one: [command] or None."""
-    cands = [["py", "-3.13"], ["py", "-3.12"], ["py", "-3.11"]] if os.name == "nt" else \
-        [["python3.13"], ["/Library/Frameworks/Python.framework/Versions/3.13/bin/python3"], ["python3.12"]]
-    for c in cands:
-        try:
-            if subprocess.call(c + ["-c", "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
-                return c
-        except OSError:
-            pass
-    return None
-
-
 def check_python():
-    if sys.version_info[:2] > MAX_PY:          # the 3D engine (arcade) has no packages for 3.14+ yet
-        other = _other_python()
-        if other:
-            sys.exit(subprocess.call(other + [os.path.abspath(__file__)] + sys.argv[1:]))
-        have = ".".join(map(str, sys.version_info[:3]))
-        say(f"Last Light needs Python 3.13 - this computer has {have}, which is too new for the game's 3D engine.")
-        say("Downloading the Python 3.13 installer: install it (you can keep the other one), then start Last Light again.")
-        open_page(PY313_WIN if os.name == "nt" else PY313_MAC)
-        pause_and_exit()
     if sys.version_info >= MIN_PY:
         return
     have = ".".join(map(str, sys.version_info[:3]))
     say(f"Last Light needs Python {MIN_PY[0]}.{MIN_PY[1]} or newer - this computer has {have}.")
-    say("Downloading the Python 3.13 installer. Install it, then start Last Light again.")
-    open_page(PY313_WIN if os.name == "nt" else PY313_MAC)
+    say("Opening the Python download page. Install it, then start Last Light again.")
+    open_page("https://www.python.org/downloads/")
     pause_and_exit()
 
 
@@ -162,24 +138,48 @@ def check_updates(force=False):
 
 
 # ----------------------------------------------------------------- 3. packages
-def requirements():
-    with open(os.path.join(HERE, "requirements.txt"), encoding="utf-8") as f:
-        return [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
+def _read(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return [ln.split("#")[0].strip() for ln in f if ln.split("#")[0].strip()]
+
+
+def _new_python(python):
+    out = subprocess.run([python, "-c", f"import sys; print(int(sys.version_info[:2] >= {NEW_PY}))"],
+                         capture_output=True, text=True)
+    return out.stdout.strip() == "1"
+
+
+def requirements(python=None):
+    """What the game needs on this Python. Python 3.14+ can't install arcade 3.3.3's pinned helpers
+    (pillow 11.3, pymunk 6.9) or pygame, so it gets newer ones (requirements-new-python.txt) and arcade
+    itself is installed without its pins."""
+    if _new_python(python or sys.executable):
+        return _read("requirements-new-python.txt") + [ARCADE]
+    return _read("requirements.txt")
+
+
+def install(python, extra=()):
+    """pip install the game's packages into `python`. True if it went fine."""
+    pip = [python, "-m", "pip", "install", "--disable-pip-version-check"] + list(extra)
+    if not _new_python(python):
+        return subprocess.call(pip + ["-r", "requirements.txt"], cwd=HERE) == 0
+    return (subprocess.call(pip + ["-r", "requirements-new-python.txt"], cwd=HERE) == 0
+            and subprocess.call(pip + ["--no-deps", ARCADE], cwd=HERE) == 0)
 
 
 def missing(python):
-    """Requirements the given Python doesn't have (in the right version)."""
-    code = ("import sys, importlib.metadata as m\n"
+    """Requirements the given Python doesn't have (exact '==' versions must match; others just be there)."""
+    code = ("import sys, re, importlib.metadata as m\n"
             "bad = []\n"
             "for r in sys.argv[1:]:\n"
-            "    name, _, want = r.partition('==')\n"
-            "    name = name.split('>=')[0].strip()\n"
+            "    name = re.split('[=<>~!]', r)[0].strip()\n"
+            "    want = r.split('==')[1].strip() if '==' in r else ''\n"
             "    try:\n"
             "        have = m.version(name)\n"
-            "        if want and have != want.strip(): bad.append(r)\n"
+            "        if want and have != want: bad.append(r)\n"
             "    except m.PackageNotFoundError: bad.append(r)\n"
             "print('\\n'.join(bad))\n")
-    out = subprocess.run([python, "-c", code] + requirements(), capture_output=True, text=True)
+    out = subprocess.run([python, "-c", code] + requirements(python), capture_output=True, text=True)
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
 
 
@@ -197,17 +197,15 @@ def ensure_packages():
     if not need:
         return py
     say("Installing what the game needs (only the first time, about a minute)...")
-    pip = [py, "-m", "pip", "install", "--disable-pip-version-check", "-r", "requirements.txt"]
-    if subprocess.call(pip, cwd=HERE) == 0 and not missing(py):
+    if install(py) and not missing(py):
         return py
-    if py == sys.executable and subprocess.call(pip + ["--user"], cwd=HERE) == 0 and not missing(py):
+    if py == sys.executable and install(py, ["--user"]) and not missing(py):
         return py
     if py == sys.executable:                       # this Python won't take packages: use a private copy
         say("Setting up a private Python for the game in this folder...")
         if subprocess.call([sys.executable, "-m", "venv", VENV]) == 0:
             vp = venv_python()
-            if subprocess.call([vp, "-m", "pip", "install", "--disable-pip-version-check", "-r",
-                                "requirements.txt"], cwd=HERE) == 0 and not missing(vp):
+            if install(vp) and not missing(vp):
                 return vp
     say("\nCouldn't install the game's packages. Check your internet connection and try again.")
     say("Still stuck? See 'Help' on the website: " + __import__("updates").WEBSITE)

@@ -250,14 +250,13 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
 
     <ol class="steps" id="win" role="tabpanel" aria-labelledby="tab-win">
       <li>
-        <h3>Install Python 3.13 (free)</h3>
-        <p>Click the button below. It downloads <span class="file">python-3.13.17-amd64.exe</span>. Open it from your Downloads.</p>
-        <a class="btn-sm" href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-amd64.exe">Download Python 3.13 for Windows</a>
+        <h3>Install Python (free)</h3>
+        <p>Click the button below to open python.org, then click the big yellow <strong>Download Python</strong> button
+          (any version from 3.10 up works). Open the downloaded file from your Downloads.</p>
+        <a class="btn-sm" href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">Get Python for Windows</a>
         <div class="note"><strong>Important:</strong> on the first screen of the installer, tick
           <strong>“Add python.exe to PATH”</strong> at the bottom, then click <strong>Install Now</strong>. When it says
           “Setup was successful”, click <strong>Close</strong>.</div>
-        <div class="note"><strong>Use 3.13, not the newest Python.</strong> The big yellow “Download Python 3.15” button on
-          python.org won't work: the game's 3D engine doesn't support Python 3.14 or newer yet.</div>
       </li>
       <li>
         <h3>Download the game and unzip it</h3>
@@ -280,13 +279,11 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
 
     <ol class="steps" id="mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
       <li>
-        <h3>Install Python 3.13 (free)</h3>
-        <p>Click the button below. It downloads <span class="file">python-3.13.17-macos11.pkg</span>. Open it from your Downloads and
-          click <strong>Continue</strong> / <strong>Agree</strong> / <strong>Install</strong> until it's done (it asks for your Mac password).
+        <h3>Install Python (free)</h3>
+        <p>Click the button below to open python.org, then click the big yellow <strong>Download Python</strong> button
+          (any version from 3.10 up works). Open the downloaded file from your Downloads and click <strong>Continue</strong> / <strong>Agree</strong> / <strong>Install</strong> until it's done (it asks for your Mac password).
           A Finder window opens at the end; you can close it.</p>
-        <a class="btn-sm" href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Download Python 3.13 for Mac</a>
-        <div class="note"><strong>Use 3.13, not the newest Python.</strong> The big yellow “Download Python 3.15” button on
-          python.org won't work: the game's 3D engine doesn't support Python 3.14 or newer yet.</div>
+        <a class="btn-sm" href="https://www.python.org/downloads/macos/" target="_blank" rel="noopener">Get Python for Mac</a>
       </li>
       <li>
         <h3>Download the game</h3>
@@ -383,22 +380,20 @@ footer { padding: 48px 0 60px; color: var(--muted); font-size: 0.9rem; text-alig
         <span class="file">Play Last Light (Mac)</span> inside the <span class="file">LastLight3D-main</span> folder, not the folder itself.</div></details>
     <details id="manual"><summary>Install the game's packages by hand (“No module named arcade”)</summary>
       <div>
+        <p>Run the launcher from a terminal window instead: it installs the right packages for your Python and shows any error.</p>
         <p><strong>Mac:</strong> open <strong>Terminal</strong> (press <strong>⌘ Space</strong>, type <em>Terminal</em>, press Enter).
           Type <code>cd </code> (with a space after it), drag the <span class="file">LastLight3D-main</span> folder onto the Terminal
-          window, and press Enter. Then type these two lines, pressing Enter after each:</p>
-        <pre><code>python3.13 -m pip install -r requirements.txt
-python3.13 play.py</code></pre>
+          window, and press Enter. Then type this and press Enter:</p>
+        <pre><code>python3 play.py</code></pre>
         <p><strong>Windows:</strong> open the <span class="file">LastLight3D-main</span> folder, click the address bar at the top,
-          type <code>cmd</code> and press Enter. A black window opens in the folder. Type these two lines, pressing Enter after each:</p>
-        <pre><code>py -3.13 -m pip install -r requirements.txt
-py -3.13 play.py</code></pre>
-        <p>The first line installs <strong>arcade</strong> (the game's 3D engine) and <strong>pygame</strong> (controllers), at the
-          versions the game needs. It's the same as <code>pip3 install arcade pygame</code>, but it makes sure they go into
-          Python 3.13. You only do this once. After that, double-click <span class="file">Play Last Light</span> as usual.</p>
+          type <code>cmd</code> and press Enter. A black window opens in the folder. Type this and press Enter:</p>
+        <pre><code>py play.py</code></pre>
+        <p>It installs <strong>arcade</strong> (the game's 3D engine) and <strong>pygame</strong> (controllers) at the versions the
+          game needs. Don't use plain <code>pip3 install arcade</code>: on Python 3.14 and newer it quietly installs a very old
+          arcade the game can't run on. You only do this once. After that, double-click <span class="file">Play Last Light</span> as usual.</p>
       </div></details>
-    <details><summary>It says “Couldn't install the game's packages” or “needs Python 3.13”</summary>
-      <div>Most often this means the newest Python (3.14 or 3.15) is installed instead of 3.13. Install Python 3.13 with the button in
-        step 1 (you can keep the other one), then start the game again: it picks 3.13 by itself. It also needs the internet the first time. Check you're online and try again. On a school or work computer, installing
+    <details><summary>It says “Couldn't install the game's packages”</summary>
+      <div>It needs the internet the first time. Check you're online and try again. On a school or work computer, installing
         might be blocked — ask whoever looks after the computer.</div></details>
     <details><summary>The game runs slowly</summary>
       <div>On the title screen open <strong>Screen &amp; graphics…</strong> and set <strong>Sun shadows</strong> to <strong>Low</strong> or
@@ -414,7 +409,7 @@ py -3.13 play.py</code></pre>
         <div class="mock">git clone https://github.com/wyattjohnson12/LastLight3D.git<br>cd LastLight3D<br>python3 play.py</div>
         Update any time with <code>git pull</code> — or let <code>play.py</code> do it: in a git copy it updates with
         <code>git pull</code> instead of downloading. You can also run the game directly with <code>python3 main.py</code>
-        after <code>pip3 install -r requirements.txt</code>.</div></details>
+        after <code>python3 play.py --no-update</code> (it installs the right packages for your Python).</div></details>
   </div>
 </section>
 
